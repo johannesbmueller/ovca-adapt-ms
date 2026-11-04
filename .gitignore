@@ -1,0 +1,31 @@
+# Allow-list. This repository publishes CODE and EXECUTED NOTEBOOKS only - no data.
+# Everything is ignored unless it is explicitly re-included below. In particular data/,
+# results/ (caches, per-sample predictions, panels) and manuscript/ never leave this machine.
+/*
+
+!/.gitignore
+!/README.md
+!/LICENSE
+!/PIPELINE.md
+!/requirements.txt
+!/config.py
+
+!/utils/
+/utils/*
+!/utils/*.py
+
+!/src/
+/src/*
+!/src/*.py
+
+!/notebooks/
+/notebooks/*
+!/notebooks/*.ipynb
+
+!/data/
+/data/*
+!/data/README.md
+
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/

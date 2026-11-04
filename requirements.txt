@@ -1,0 +1,17 @@
+# Exact versions used for the published analysis, with Python 3.12.11.
+# The batch-corrected discovery matrix is an input to this repository; pyComBat 0.3.3,
+# cited in the Methods, was run upstream and is not needed here.
+numpy==2.3.5
+pandas==2.3.3
+scipy==1.16.3
+scikit-learn==1.7.2
+statsmodels==0.14.6
+matplotlib==3.10.7
+seaborn==0.13.2
+networkx==3.6.1                 # Louvain co-expression modules (networkx.algorithms.community)
+gseapy==1.1.12                  # Enrichr GO enrichment; library GO_Biological_Process_2023
+adjustText==1.3.0               # non-overlapping labels in volcano plots
+tqdm==4.67.1
+PyMuPDF==1.27.2.3               # imported as "fitz"; PDF drop-in panels
+openpyxl==3.1.5                 # .xlsx tables
+ipython==9.5.0                  # display/HTML in the table scripts and notebooks
