@@ -23,7 +23,7 @@ machinery as the validation estimate:
     l1_ratio=0.9, FS 10 runs x top-N, update_features_every=10, KNN k=5, seed 42.
 
 Both configurations are run so each can be compared with its own validation counterpart:
-oracle/sequential (top-125) and basic (top-75).
+oracle/sequential (config.TOPN_SEQUENTIAL) and basic (config.TOPN_BASIC).
 
 Reads
   discovery aligned tables
@@ -50,7 +50,7 @@ BETWEEN = 'pooled_category'
 CATEGORY1, CATEGORY2 = 'Malignant', 'Benign adnexal mass'      # 0 = malignant, 1 = benign
 N_SPLITS = 5
 SEED = 42
-CONFIGS = [('oracle', 125), ('basic', 75)]
+CONFIGS = [('oracle', config.TOPN_SEQUENTIAL), ('basic', config.TOPN_BASIC)]
 
 prot_df, meta_df, gene_dict = load_discovery_data()
 mask = meta_df[BETWEEN].isin([CATEGORY1, CATEGORY2])

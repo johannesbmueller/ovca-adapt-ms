@@ -5,6 +5,11 @@ All paths resolve through [`config.py`](config.py); run the scripts from `src/`.
 in `notebooks/` walk through the same analysis and call the same functions — see
 [`README.md`](README.md).
 
+**Published figure set.** The paper is built with `OVCA_SET=recal` (section 6): the headline
+classifier is **ADAPT-MS Basic** (top-N 100) and every output goes to a `*_recal` folder. The
+default set (no `OVCA_SET`) is the earlier Sequential-oracle analysis and is kept for
+reference; sections 2–5 describe it, and section 6 lists what is rerun for the paper.
+
 ## 0. Inputs
 - Clinical metadata exported from the study database (diagnostic category, histology, O-RADS,
   clinical covariates), merged into one table by `prep_01_merge_redcap_exports.py`.
@@ -43,8 +48,8 @@ in the paper are taken from the feature-count grid:
 
 | Configuration | Top-N | Cache |
 |---|---|---|
-| Sequential | 125 | `ADAPT_MS_EN_Sequential_results.pkl` |
-| Basic | 75 | `ADAPT_MS_EN_Basic_results.pkl` |
+| Sequential | 150 (`config.TOPN_SEQUENTIAL`) | `ADAPT_MS_EN_Sequential_results.pkl` |
+| Basic | 100 (`config.TOPN_BASIC`) | `ADAPT_MS_EN_Basic_results.pkl` |
 
 Main results, five validation cohorts: Sequential random-effects summary AUC **0.845** (95% CI
 0.812–0.877, I²=0%; Val1 0.856 / Val2 0.827 / Val3 0.832 / Val4 0.843 / ValRP 0.846);
@@ -104,9 +109,10 @@ python src/figS11_confounders_subgroups.py
 
 ## 4b. Notebook inputs
 ```bash
-python src/export_notebook_inputs.py
+OVCA_SET=recal python src/export_notebook_inputs.py
 ```
-Writes de-identified prediction tables under `results/predictions/`, which the notebooks read
+Writes de-identified prediction tables under `results/predictions_recal/` (`results/predictions/`
+without `OVCA_SET`), which the notebooks read
 when present. Like the caches, they are per-sample and are not distributed. Re-run after
 regenerating a classifier cache.
 
@@ -143,3 +149,68 @@ Not figures in the paper, but cited in the text or used for a methodological dec
 | `utils/paper_utils.py` | data loaders, palette, plotting and statistics helpers (DeLong, random effects) |
 | `utils/contamination_panels.py` | erythrocyte / platelet / PBMC / coagulation marker panels (S7) |
 | `utils/variant_utils.py` | sample filters for the sensitivity analyses |
+
+## 6. Published figure set: ADAPT-MS Basic (`OVCA_SET=recal`)
+Discrimination is reported for **ADAPT-MS Basic** everywhere. A **sequential site
+recalibration** of its output is a supplementary calibration analysis only (Supplementary
+Figure S11). Every output goes to a `*_recal` sibling (`results/caches_recal`,
+`results/panels_recal`, `results/tables_recal`, `results/predictions_recal`,
+`manuscript/figures_recal`), so the two sets never overwrite each other. In the primary cache
+slot, `caches_recal/ADAPT_MS_EN_Sequential_results.pkl` holds the raw Basic output (the file
+name is kept so every script reads it unchanged). The recalibrated stream is
+`ADAPT_MS_EN_Recalibrated_results.pkl`. It is read only by S11 and by the labelled comparison
+row of Supplementary Table 2 (`config.SECOND_CONFIG`).
+
+Headline numbers: random-effects summary AUC **0.873** (95% CI 0.799–0.946, I² 79%) over the
+five validation cohorts (pooled 0.863). Proteomics + O-RADS 0.879 against O-RADS alone 0.849
+(n=156). Discovery CV against validation: difference −0.006 (random effects, p=0.89).
+
+Recalibration method (`utils/recalibration.py`, `model_10_sequential_recalibration.py`):
+1. global temperature fixed before deployment = calibration slope of the discovery 5-fold CV (0.85);
+2. per site, one logit offset re-estimated before every sample (MAP), prior N(mu, tau^2) from
+   the *other* sites (empirical Bayes, leave-one-site-out);
+3. labels only for patients referred to surgery (recalibrated risk above the 95%-sensitivity
+   cutoff inherited from the other sites), arriving 20 samples late;
+4. proteomics + O-RADS: same temperature; prior mean = the proteomics stream's current site
+   offset (sd 1); O-RADS 4-5 counts as referred.
+
+```bash
+export OVCA_SET=recal
+python src/model_02_adaptms_plus_orads.py        # Basic mode (no appending), top-N 100
+python src/model_10_sequential_recalibration.py  # seeds caches_recal, recalibrates
+python src/model_04_feature_usage.py
+python src/fig03_classification.py;  python src/exact/fig3.py      # Figure 3
+python src/fig04_orads_integration.py; python src/exact/fig4.py    # Figure 4
+python src/fig05_case_mix.py                     # Figure 5  case mix vs cohort AUC (A-F)
+python src/fig06_false_call_odds.py              # Figure 6  clinical characteristics of false calls (A-B)
+python src/model_07_confounding_score.py
+python src/figS06_covariate_vs_prediction.py; python src/exact/figS06.py
+python src/figS07_techqc_vs_prediction.py;    python src/exact/figS07.py
+python src/figS08_single_protein.py;          python src/exact/figS08.py
+python src/figS09_clinical_utility.py         # S9 A-C
+python src/figS10_clinical_utility_orads.py   # S9 D-G (file name predates the merge)
+python src/exact/figS09.py                    # S9 page: three panels per row, G below
+python src/model_08_subgroup_aucs.py
+python src/figS11_confounders_subgroups.py; python src/exact/figS11.py   # writes S10
+python src/figS12_sequential_recalibration.py                            # writes S11
+python src/stats_random_effects.py; python src/stats_disc_vs_val.py; python src/stats_pooled_vs_mean.py
+python src/tab1_word_summary.py; python src/tab_suppl_performance.py; python src/tab_all_results.py
+python src/export_notebook_inputs.py
+```
+Figures 2 and S1–S5 do not depend on the primary classifier and come from the default set.
+Figure 3 panel A (the schematic) is taken from the paper's .ai file.
+
+`fig06_false_call_odds.py` also needs INTERNAL record-level annotation exports (pathology free
+text, family history, analyte; `config.ANNOT_*`, see `data/README.md`). These are not
+distributed. It writes an aggregate odds-ratio table (`caches_recal/figure6_error_odds.tsv`,
+no per-sample rows), which notebook 04 reads.
+
+### Supplementary figures in the published set
+The 2026-12-17 merge renumbered the figures. The generator file names keep the old numbers:
+
+| Fig | Content | Scripts |
+|-----|---------|---------|
+| S1–S8 | as in section 4 | unchanged |
+| S9 | Clinical utility, ADAPT-MS (A–C) and ADAPT-MS + O-RADS (D–F); feature availability (G) | `figS09_clinical_utility.py`, `figS10_clinical_utility_orads.py`, `exact/figS09.py` |
+| S10 | Confounder and subgroup robustness (A–F) | `figS11_confounders_subgroups.py`, `exact/figS11.py` |
+| S11 | Sequential site recalibration (A–G) | `figS12_sequential_recalibration.py` (drawers in `utils/recal_panels.py`) |

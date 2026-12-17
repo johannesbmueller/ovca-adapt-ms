@@ -74,7 +74,7 @@ save_panel(panels.fig3_schematic(config.FIGURES / 'Figure4A_dropin.pdf'),
 save_panel(panels.fig3_roc(f4['methods'], f4['ca125_data'], COHORTS,
                            discovery_cv=f4['discovery_cv']),
            FIG, 'B', 'roc')
-save_panel(panels.fig3_forest(f4['forest_rows']),
+save_panel(panels.fig3_forest(f4['forest_rows'], notes=f4['forest_notes']),
            FIG, 'C', 'forest')
 
 # D: separation of the two true classes on the probability scale, 1 = malignant.

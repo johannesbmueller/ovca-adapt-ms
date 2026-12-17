@@ -8,9 +8,13 @@ The external Roswell Park cohort (ValRP) does not come through RedCap -- its cat
 live in the site's own spreadsheet, matched to runs through a plate/well list. Without
 both files the script skips ValRP and builds four validation cohorts instead of five.
 
-Policy exclusions applied here: MRD/chemoresponse samples, "Excluded for analysis", and
-the `Malignant- GYN cancer (no ovarian involvement)` subcategory. That last filter is
-defence in depth -- `paper_utils.EXCLUDE_SUBCATEGORIES` applies it again on every load.
+Policy exclusions applied here: MRD/chemoresponse samples and "Excluded for analysis" (via
+their categories), and `paper_utils.policy_exclusion_mask` -- the excluded subcategories
+(gynecologic cancer without ovarian involvement, benign inflammation) and samples taken after
+neoadjuvant treatment. The loaders in `paper_utils` apply the same mask again on every load.
+High-risk women (known mutation, risk-reducing surgery, surveillance) get their own pooled
+category, 'High-risk'. The analyte of each measured run (plasma/serum) is kept as
+'Analyte (run)'.
 
 Reads
   config.REDCAP_EXPORT, config.VALIDATION_DIRS, config.VALRP_METADATA_XLSX,
@@ -135,8 +139,9 @@ PATIENT_COLS = [
     'Mutation carrier?', 'Pathology', 'Body mass index',
     'Smoking', 'Alcohol consumption (>1 unit per week)',
     'Ovarian Cancer Stage', 'Height ', 'Weight ',
-    'O-RADS V-2',
+    'O-RADS V-2', 'Tumor type', 'Tumor site', 'Did the patient have surgery?',
 ]
+PATIENT_COLS = [c for c in PATIENT_COLS if c in pd.read_csv(REDCAP_CSV, nrows=0).columns]
 
 # Sample-level columns (blood draw, proteomics plate info)
 SAMPLE_COLS = [
@@ -220,6 +225,7 @@ d_primary = d_merged[d_merged['Proteomics Plate ID'].notna()].copy()
 d_primary['_plate_wsr'] = d_primary['Proteomics Plate ID']
 d_primary['_well'] = d_primary['Proteomics Well ID for Plate']
 d_primary['_sample_type'] = 'primary'
+d_primary['Analyte (run)'] = d_primary['Proteomics Sample Analyte']
 print(f"   Primary samples (have plate+well): {len(d_primary)}")
 
 # Secondary samples (from "Other Proteomics" columns)
@@ -230,6 +236,7 @@ d_secondary = d_merged[
 d_secondary['_plate_wsr'] = d_secondary['Proteomics  other sample Plate ID']
 d_secondary['_well'] = d_secondary['Proteomics other smaple Well ID for Plate']
 d_secondary['_sample_type'] = 'secondary'
+d_secondary['Analyte (run)'] = d_secondary['Other Proteomics Sample Analyte']
 print(f"   Secondary samples: {len(d_secondary)}")
 
 # Combine (keeping all original columns + the unified _plate_wsr and _well)
@@ -342,6 +349,11 @@ for cohort, raw_dir in RAW_DIRS.items():
         continue
 
     files = [f for f in os.listdir(raw_dir) if f.endswith('.pg_matrix.tsv')]
+    if cohort == 'Discovery' and len(files) <= 1:
+        # Discovery was searched jointly (one report.pg_matrix.tsv), so there are no per-run
+        # files to scan: take the run names from the discovery protein matrix instead.
+        runs = pd.read_csv(config.DISCOVERY_PROT_UNCORRECTED, sep='\t', index_col=0, usecols=[0]).index
+        files = [os.path.basename(r).replace('.mzML', '') + '.mzML.pg_matrix.tsv' for r in runs]
     parsed = []
     for f in files:
         plate, well = parse_plate_well_from_filename(f, cohort)
@@ -574,7 +586,8 @@ for cohort, df in cohort_results.items():
     cat_col = 'Sample category' if 'Sample category' in df.columns else 'Sample Category'
     if cat_col in df.columns:
         df['pooled_category'] = df[cat_col].apply(
-            lambda x: 'Malignant' if x in MALIGNANT_CATEGORIES else x
+            lambda x: 'Malignant' if x in MALIGNANT_CATEGORIES
+            else ('High-risk' if str(x).startswith('High-risk') else x)
         )
 
         # Check for MRD/chemoresponse contamination
@@ -643,19 +656,17 @@ else:
 # is the canonical filter point — downstream load helpers in paper_utils.py
 # also apply the same filter as a defense in depth, so scripts that bypass the
 # helpers still see a consistent dataset.
-EXCLUDE_SUBCATEGORIES = {
-    'Malignant- GYN cancer (no ovarian involvement)',  # study exclusion criterion
-}
+from utils.paper_utils import EXCLUDE_SUBCATEGORIES, policy_exclusion_mask  # single definition
 print("\n" + "=" * 70)
-print("9b. Applying EXCLUDE_SUBCATEGORIES policy")
+print("9b. Applying the policy exclusions (paper_utils.policy_exclusion_mask)")
 print("=" * 70)
-print(f"   Excluded subcategories: {sorted(EXCLUDE_SUBCATEGORIES)}")
+print(f"   Excluded subcategories: {sorted(EXCLUDE_SUBCATEGORIES)}; plus samples taken after "
+      f"neoadjuvant treatment (interval surgery / on NACT)")
+policy_excluded = {}   # kept for the excluded-subgroup comparisons (Figure 6), not analysed with the rest
 for cohort, df in list(cohort_results.items()):
-    if 'Sample subcategory' not in df.columns:
-        print(f"   {cohort:12s}: no Sample subcategory column (skip)")
-        continue
-    mask = df['Sample subcategory'].isin(EXCLUDE_SUBCATEGORIES)
+    mask = policy_exclusion_mask(df)
     if mask.any():
+        policy_excluded[cohort] = df[mask].copy()
         cohort_results[cohort] = df[~mask].copy()
         print(f"   {cohort:12s}: dropped {int(mask.sum())} -> {len(cohort_results[cohort])} samples")
     else:
@@ -694,6 +705,7 @@ OUTPUT_META_COLS = [
     'Proteomics Sample submission date',
     'Proteomics Plate ID', 'Proteomics Well ID for Plate',
     'Tissue Culture ID (TCID)',
+    'Analyte (run)', 'Tumor type', 'Tumor site', 'Did the patient have surgery?',
 ]
 
 for cohort, df in cohort_results.items():
@@ -704,6 +716,16 @@ for cohort, df in cohort_results.items():
     outpath = os.path.join(OUTPUT_DIR, f'OvCa_{cohort}_metadata_aligned.txt')
     out.to_csv(outpath, sep='\t')
     print(f"   {cohort:12s}: {len(out)} rows -> {outpath}")
+
+# The policy-excluded rows go to a separate folder so they can never be picked up by the
+# main analysis by accident, but stay available for the excluded-subgroup comparisons.
+excl_dir = os.path.join(OUTPUT_DIR, 'policy_excluded')
+os.makedirs(excl_dir, exist_ok=True)
+for cohort, df in policy_excluded.items():
+    available = [c for c in OUTPUT_META_COLS if c in df.columns]
+    outpath = os.path.join(excl_dir, f'OvCa_{cohort}_metadata_policy_excluded.txt')
+    df[available].to_csv(outpath, sep='\t')
+    print(f"   {cohort:12s}: {len(df)} policy-excluded rows -> {outpath}")
 
 # ===========================================================================
 # 11. Build Protein Groups Matrices

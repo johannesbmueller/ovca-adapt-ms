@@ -6,7 +6,8 @@ run concurrently in a multiprocessing Pool. Resume-aware: a task whose pickle al
 exists is skipped and only re-aggregated.
 
 The two grid winners are the paper's headline caches and are copied to fixed names:
-topn=125 oracle -> ADAPT_MS_EN_Sequential_results.pkl, topn=75 basic -> ..._Basic_...
+topn=config.TOPN_SEQUENTIAL oracle -> ADAPT_MS_EN_Sequential_results.pkl,
+topn=config.TOPN_BASIC basic -> ..._Basic_...
 
 Reads
   discovery + validation aligned tables (paper_utils loaders)
@@ -37,8 +38,8 @@ COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 TOPN_GRID = [5, 20, 50, 75, 100, 125, 150, 200]
 MODES = ['basic', 'oracle']
 
-OUT_DIR = Path(str(config.REPO_ROOT))
-RES_DIR = OUT_DIR / 'exploratory' / 'results'
+OUT_DIR = Path(str(config.CACHES))
+RES_DIR = OUT_DIR
 RES_DIR.mkdir(parents=True, exist_ok=True)
 
 # How many concurrent workers. 8 is conservative on a 16-physical-core box,
@@ -201,4 +202,10 @@ if __name__ == '__main__':
 
     print('\nAggregating summary...')
     df = _aggregate_summary()
+    import shutil
+    for (n, mode), name in {(config.TOPN_SEQUENTIAL, 'oracle'): 'Sequential', (config.TOPN_BASIC, 'basic'): 'Basic'}.items():
+        src = OUT_DIR / f'ADAPT_MS_V2_topn{n}_{mode}_results.pkl'
+        if src.exists():
+            shutil.copyfile(src, OUT_DIR / f'ADAPT_MS_EN_{name}_results.pkl')
+            print(f'  {src.name} -> ADAPT_MS_EN_{name}_results.pkl')
     print('\nDONE.')

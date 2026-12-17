@@ -39,7 +39,7 @@ COL_MAL = POOLED_COLORS['Malignant']   # vermillion
 COL_BEN = POOLED_COLORS['Benign']      # green
 CAT1, CAT2, BETWEEN = 'Malignant', 'Benign adnexal mass', 'pooled_category'
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
-TOPN, NRUNS, C_LR, L1 = 125, 10, 1.0, 0.9
+TOPN, NRUNS, C_LR, L1 = config.PRIMARY_TOPN, 10, 1.0, 0.9
 
 # --- Discovery + relaxed list (V2: NaN-omit t-test FS) ---
 df, meta, gene_dict = load_discovery_data()
@@ -73,7 +73,8 @@ Xd_relaxed_imp = pd.DataFrame(imp.fit_transform(Xd[relaxed]), index=Xd.index, co
 val_samples = []   # (cohort, sample_id, detected_features_series)
 for c in COHORTS:
     vp = pd.read_csv(f'{ALIGNED_DIR}/OvCa_{c}_prot_aligned.txt', sep='\t', index_col=0)
-    meta_c = pd.read_csv(f'{ALIGNED_DIR}/OvCa_{c}_metadata_aligned.txt', sep='\t', index_col=0)
+    from utils.paper_utils import load_validation_metadata
+    meta_c = load_validation_metadata(c)   # policy exclusions + plasma runs only
     pooled = meta_c['pooled_category'] if 'pooled_category' in meta_c.columns else meta_c.get('Sample category')
     binm = pooled.isin([CAT1, CAT2, 'Malignant/ borderline adnexal mass',
                         'Malignant/Borderlineadnexal  mass', 'Extraovarian malignancy'])

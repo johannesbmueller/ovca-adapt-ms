@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 import config
 
 import pandas as pd
+import matplotlib.pyplot as plt
 
 from utils.paper_utils import (set_lancet_style, save_panel, load_discovery_data,
                                AnovaPlotter, VolcanoPlotter, CATEGORY_ORDER)
@@ -94,6 +95,14 @@ fig, merged, r, p = panels.fig2_fc_scatter(volcano_mam, volcano_eom)
 save_panel(fig, FIG, 'D', 'fold_change_comparison')
 print(f'   Pearson r = {r:.3f}, p = {p:.2e}')
 print('   ', merged['sig_cat'].value_counts().to_dict())
+
+# B, C and D together, arranged as in the published figure (B and C share D's axes).
+# Saved at its exact drawing size (no tight crop): the assembler places it by its frame.
+fig = panels.fig2_bcd_composite(res_mam, res_eom, merged, r)
+for fmt in ('pdf', 'png'):
+    fig.savefig(config.PANELS / FIG / f'BCD_composite.{fmt}', dpi=300, transparent=True)
+plt.close(fig)
+print(f'  {FIG}/BCD_composite')
 
 # E-H: the individual markers, in the order they appear in the manuscript.
 for letter, (gene, label) in zip('EFGH', MARKERS):

@@ -30,6 +30,58 @@ MANUSCRIPT       = REPO_ROOT / 'manuscript'
 FIGURES          = MANUSCRIPT / 'figures'      # figure files, incl. the Figure 3A schematic
 SUPPLEMENT       = MANUSCRIPT / 'supplement'   # Supplementary_Figure_S01..S11
 TABLES           = MANUSCRIPT / 'tables'       # Table1 (+ per-cohort)
+# A re-analysis can write its tables elsewhere, leaving the manuscript's copies untouched.
+import os as _os
+if _os.environ.get('OVCA_TABLES_DIR'):
+    TABLES = Path(_os.environ['OVCA_TABLES_DIR'])
+    TABLES.mkdir(parents=True, exist_ok=True)
+
+# --- Headline classifier settings -----------------------------------------------
+# Relaxed-feature-list size (top-N per split) of the two ADAPT-MS configurations. Read
+# from the feature-count sweep (model_01): both lie on the AUC plateau from ~75 features.
+TOPN_BASIC = 100
+TOPN_SEQUENTIAL = 150
+
+# De-identified prediction tables (export_notebook_inputs.py); the notebooks read these.
+PREDICTIONS = RESULTS / 'predictions'
+# Final-layout figures drawn by src/exact/ (never the curated .ai files in FIGURES).
+FIGURES_OUT = MANUSCRIPT / 'figures_updated'
+
+# --- Figure set -----------------------------------------------------------------
+# The paper's primary configuration is ADAPT-MS Sequential (oracle). OVCA_SET=recal
+# rebuilds the whole figure set from ADAPT-MS Basic with a sequential logit-shift
+# recalibration of its output (model_10_sequential_recalibration.py): discrimination is
+# Basic's, the recalibration only moves the probability scale per site. Every path that
+# a figure, table or derived cache is written to moves to a *_recal sibling, so the two
+# sets never overwrite each other. Run model_02 and model_10 first (see PIPELINE.md).
+FIGURE_SET = _os.environ.get('OVCA_SET', '').strip()
+PRIMARY_MODE = 'oracle'                    # discovery-CV mode shown with the primary curve
+PRIMARY_TOPN = TOPN_SEQUENTIAL
+PRIMARY_LABEL = 'ADAPT-MS Sequential (oracle)'
+PRIMARY_SHORT = 'Seq.'
+PRIMARY_NAME = 'Sequential'
+if FIGURE_SET == 'recal':
+    CACHES = RESULTS / 'caches_recal'
+    PANELS = RESULTS / 'panels_recal'
+    DIAGNOSTICS = RESULTS / 'diagnostics_recal'
+    PREDICTIONS = RESULTS / 'predictions_recal'
+    FIGURES_OUT = MANUSCRIPT / 'figures_recal'
+    if not _os.environ.get('OVCA_TABLES_DIR'):
+        TABLES = RESULTS / 'tables_recal'
+    PRIMARY_MODE = 'basic'
+    PRIMARY_TOPN = TOPN_BASIC
+    # 2026-12-17: the primary slot (ADAPT_MS_EN_Sequential_results.pkl) holds ADAPT-MS Basic;
+    # the recalibrated stream is ADAPT_MS_EN_Recalibrated_results.pkl and appears only where the
+    # recalibration itself is examined (S12, and as a labelled comparison row in tables).
+    PRIMARY_LABEL = 'ADAPT-MS Basic'
+    PRIMARY_SHORT = 'Basic'
+    PRIMARY_NAME = 'Basic'
+elif FIGURE_SET:
+    raise ValueError(f'unknown OVCA_SET {FIGURE_SET!r} (expected "" or "recal")')
+
+# Second configuration in the method-comparison tables (label, cache file)
+SECOND_CONFIG = (('ADAPT-MS Basic, recalibrated', 'ADAPT_MS_EN_Recalibrated_results.pkl')
+                 if FIGURE_SET == 'recal' else ('ADAPT-MS Basic', 'ADAPT_MS_EN_Basic_results.pkl'))
 
 # --- Data-table locations -------------------------------------------------------
 # Git-ignored (patient-level and large). Obtain them per data/README.md and place them
@@ -43,6 +95,15 @@ RAW_PG_MATRIX       = DATA_RAW / 'diann' / 'report.pg_matrix.tsv'   # full-study
 # Published plasma-QC marker panels (platelet / erythrocyte / PBMC sheets), used for the
 # contamination indices in Supplementary Figure S7. Obtain per data/README.md.
 CONTAMINATION_PANELS = DATA_RAW / '44321_2025_309_MOESM7_ESM.xlsx'
+# INTERNAL Record-ID-level annotation exports used only by Figure 6 (fig06_false_call_odds.py):
+# discovery pathology free text + protocol deviations, family history, analyte. Not distributed;
+# override each location with the environment variable named in the call (see data/README.md).
+_ann = lambda env, name: Path(_os.environ.get(env, DATA_RAW / 'annotations' / name))
+ANNOT_SERRF_UCHICAGO     = _ann('OVCA_ANNOT_SERRF', 'serrf_uchicago_cohort.xlsx')
+ANNOT_FAMILY_HISTORY     = [_ann('OVCA_ANNOT_FAMILY_1', 'clinical_export_2024-09.xlsx'),
+                            _ann('OVCA_ANNOT_FAMILY_2', 'clinical_export_2025-01.csv')]
+ANNOT_FAMILY_HISTORY_LAB = _ann('OVCA_ANNOT_FAMILY_LAB', 'clinical_export_2025-02.csv')
+ANNOT_ANALYTE            = _ann('OVCA_ANNOT_ANALYTE', 'complete_metadata_analyte.csv')
 VALIDATION_DIRS     = {c: DATA_RAW / 'diann' / c
                        for c in ('Val1', 'Val2', 'Val3', 'Val4', 'ValRP')}
 # ValRP (external Roswell Park cohort) does not come through RedCap: its sample categories

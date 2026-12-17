@@ -17,6 +17,9 @@
 !/src/
 /src/*
 !/src/*.py
+!/src/exact/
+/src/exact/*
+!/src/exact/*.py
 
 !/notebooks/
 /notebooks/*

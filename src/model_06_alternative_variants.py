@@ -16,7 +16,7 @@ Produces (suffix = variant):
     results/caches/paper_orads_v2_{cohort}_{sfx}_predictions.tsv  -> Figure 4
     results/caches/figure4e_feature_usage_{sfx}.tsv + _summary    -> Figure 3 E/F
 
-Only the two headline configs are run (oracle topn=125, basic topn=75), not the
+Only the two headline configs are run (oracle topn=config.TOPN_SEQUENTIAL, basic topn=config.TOPN_BASIC), not the
 full grid. The malignant/benign class definition, LR hyper-params, FS and KNN
 settings match the canonical pipeline exactly; the ONLY change is which samples
 enter training (discovery) and scoring (validation).
@@ -46,8 +46,8 @@ CATEGORY1 = 'Malignant'
 CATEGORY2 = 'Benign adnexal mass'
 BETWEEN = 'pooled_category'
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
-OUT_DIR = Path(str(config.REPO_ROOT))
-RES_DIR = OUT_DIR / 'exploratory' / 'results'
+OUT_DIR = Path(str(config.CACHES))
+RES_DIR = OUT_DIR
 
 if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:
     raise SystemExit(f'usage: python model_06_alternative_variants.py {{{"|".join(VARIANTS)}}}')
@@ -135,8 +135,8 @@ def load_val_raw(cohort, want_orads=False):
 # ===========================================================================
 def run_classifier():
     from utils.SequentialOvCaClassifierV2 import SequentialOvCaClassifierV2
-    configs = [('oracle', 125, OUT_DIR / f'ADAPT_MS_EN_Sequential_{SFX}_results.pkl'),
-               ('basic',   75, OUT_DIR / f'ADAPT_MS_EN_Basic_{SFX}_results.pkl')]
+    configs = [('oracle', config.TOPN_SEQUENTIAL, OUT_DIR / f'ADAPT_MS_EN_Sequential_{SFX}_results.pkl'),
+               ('basic',   config.TOPN_BASIC, OUT_DIR / f'ADAPT_MS_EN_Basic_{SFX}_results.pkl')]
     val_cache = {}
     for mode, topn, out_pkl in configs:
         t0 = time.time()
@@ -177,7 +177,7 @@ def run_orads():
     from scipy.stats import ttest_ind
     from statsmodels.stats.multitest import multipletests
     from sklearn.metrics import roc_auc_score
-    TOPN, N_RUNS_FS, UPDATE_EVERY, MIN_FEATS, KNN_K = 125, 10, 10, 5, 5
+    TOPN, N_RUNS_FS, UPDATE_EVERY, MIN_FEATS, KNN_K = config.TOPN_SEQUENTIAL, 10, 10, 5, 5
 
     def make_lr():
         return LogisticRegression(penalty='elasticnet', solver='saga', C=1.0,
@@ -290,7 +290,7 @@ def run_figure4e():
     from sklearn.model_selection import train_test_split
     from scipy.stats import ttest_ind
     from statsmodels.stats.multitest import multipletests
-    TOPN, NRUNS = 125, 10
+    TOPN, NRUNS = config.TOPN_SEQUENTIAL, 10
     print('\n[fig4e] preparing...', flush=True)
     mask = meta_df[BETWEEN].isin([CATEGORY1, CATEGORY2])
     Xd = prot_df.loc[meta_df[mask].index].apply(pd.to_numeric, errors='coerce')
@@ -316,7 +316,7 @@ def run_figure4e():
     val_samples = []
     for c in COHORTS:
         vp = pd.read_csv(f'{ALIGNED_DIR}/OvCa_{c}_prot_aligned.txt', sep='\t', index_col=0)
-        mc = pd.read_csv(f'{ALIGNED_DIR}/OvCa_{c}_metadata_aligned.txt', sep='\t', index_col=0)
+        mc = load_validation_metadata(c)   # policy exclusions + plasma runs only
         pooled = mc['pooled_category'] if 'pooled_category' in mc.columns else mc.get('Sample category')
         binm = pooled.isin([CATEGORY1, CATEGORY2, 'Malignant/ borderline adnexal mass',
                             'Malignant/Borderlineadnexal  mass', 'Extraovarian malignancy'])

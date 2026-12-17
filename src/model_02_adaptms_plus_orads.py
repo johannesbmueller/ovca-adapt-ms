@@ -15,7 +15,7 @@ Outputs per cohort TSV with the same schema as paper_orads_v2 v1 (Figure 3 compa
 
 Architecture (V2):
   - Discovery training matrix kept RAW (NaN preserved)
-  - FS via t-test (nan_policy='omit') over 10 stratified splits, topn=125 per split, union
+  - FS via t-test (nan_policy='omit') over 10 stratified splits, topn=config.TOPN_SEQUENTIAL per split, union
   - Per val sample: features = relaxed ∩ detected_in_sample (no 0-fill)
   - LR fit: subset training rows -> these features -> KNN-impute small submatrix -> fit
   - Oracle: append val sample (raw) + true label to growing training; FS refresh every 10
@@ -25,7 +25,7 @@ Reads
   discovery + validation aligned tables, O-RADS scores from the metadata
 
 Writes
-  config.CACHES/paper_v2_orads_{cohort}_predictions.tsv
+  config.CACHES/paper_orads_v2_{cohort}_predictions.tsv
 """
 import os, sys, time, pickle, warnings
 from pathlib import Path
@@ -49,7 +49,11 @@ CATEGORY2 = 'Benign adnexal mass'
 BETWEEN = 'pooled_category'
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 
-TOPN = 125              # matches V2 oracle headline choice
+# Paper set: the Sequential (oracle) configuration. OVCA_SET=recal: the Basic configuration,
+# no validation sample is ever appended to training (its output is recalibrated afterwards
+# by model_10_sequential_recalibration.py).
+MODE = config.PRIMARY_MODE
+TOPN = config.PRIMARY_TOPN
 N_RUNS_FS = 10
 UPDATE_EVERY = 10
 LR_C = 1.0
@@ -57,8 +61,8 @@ LR_L1 = 0.9
 KNN_K = 5
 MIN_FEATS = 5
 
-OUT_DIR = Path(str(config.REPO_ROOT))
-RES_DIR = OUT_DIR / 'exploratory' / 'results'
+OUT_DIR = Path(str(config.CACHES))
+RES_DIR = OUT_DIR
 RES_DIR.mkdir(parents=True, exist_ok=True)
 LOG = RES_DIR / 'paper_v2_orads_progress.log'
 
@@ -159,7 +163,7 @@ X_grow = X_disc.copy()
 y_grow = y_disc.copy()
 orads_grow = orads_disc.copy()
 
-print(f'\nInitial FS (topn={TOPN}, n_runs={N_RUNS_FS})...')
+print(f'\nmode={MODE}  Initial FS (topn={TOPN}, n_runs={N_RUNS_FS})...')
 relaxed = select_features(X_grow, y_grow)
 print(f'  Initial relaxed: {len(relaxed)} features')
 
@@ -225,19 +229,20 @@ for cohort in COHORTS:
             n_used=len(avail), had_orads=had_orads,
             n_train=len(X_grow), status='ok'))
 
-        # Append val sample to growing training (oracle: true label)
-        new_row = pd.DataFrame(index=[name], columns=X_grow.columns, dtype=float)
-        for col in s['data'].columns:
-            if col in X_grow.columns:
-                new_row.loc[name, col] = s['data'][col].iloc[0]
-        X_grow = pd.concat([X_grow, new_row])
-        y_grow = pd.concat([y_grow, pd.Series([true_lbl_enc], index=[name])])
-        orads_grow = pd.concat([orads_grow, pd.Series([orads if had_orads else np.nan],
-                                                       index=[name])])
-        samples_added += 1
+        if MODE == 'oracle':
+            # Append val sample to growing training (oracle: true label)
+            new_row = pd.DataFrame(index=[name], columns=X_grow.columns, dtype=float)
+            for col in s['data'].columns:
+                if col in X_grow.columns:
+                    new_row.loc[name, col] = s['data'][col].iloc[0]
+            X_grow = pd.concat([X_grow, new_row])
+            y_grow = pd.concat([y_grow, pd.Series([true_lbl_enc], index=[name])])
+            orads_grow = pd.concat([orads_grow, pd.Series([orads if had_orads else np.nan],
+                                                           index=[name])])
+            samples_added += 1
 
-        if samples_added % UPDATE_EVERY == 0:
-            relaxed = select_features(X_grow, y_grow)
+            if samples_added % UPDATE_EVERY == 0:
+                relaxed = select_features(X_grow, y_grow)
 
         if sidx % 25 == 0 or sidx == len(vals[cohort]):
             elapsed = time.time() - t0
@@ -247,7 +252,7 @@ for cohort in COHORTS:
 
     # Save checkpoint per cohort
     df = pd.DataFrame(all_preds[cohort])
-    out_path = RES_DIR / f'paper_v2_orads_{cohort}_predictions.tsv'
+    out_path = RES_DIR / f'paper_orads_v2_{cohort}_predictions.tsv'
     df.to_csv(out_path, sep='\t', index=False)
     print(f'  Saved: {out_path.name}')
 

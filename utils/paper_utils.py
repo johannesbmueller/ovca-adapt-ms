@@ -150,7 +150,37 @@ COUNT_CMAP = 'Blues'         # counts / confusion / availability
 # the ovarian-adnexal classifier (study exclusion criterion).
 EXCLUDE_SUBCATEGORIES = {
     'Malignant- GYN cancer (no ovarian involvement)',
+    # Acute inflammatory adnexal disease (hydro-/hemato-/pyosalpinx): excluded from the
+    # discovery cohort by study design, and therefore from validation as well.
+    'Benign- inflammation',
 }
+# Samples drawn after neoadjuvant treatment (interval surgery, or on neoadjuvant platinum)
+# are excluded: the classifier addresses the treatment-naive adnexal mass.
+TREATED_STATUS_COLS = [
+    'What is current clinical status? (choice=Surgery - interval)',
+    'What is current clinical status? (choice=NACT - On chemotherapy - platinum)',
+]
+
+
+def policy_exclusion_mask(meta_df):
+    """True for samples excluded from all analyses: an excluded subcategory, or a sample
+    taken after neoadjuvant treatment. Columns absent from a cohort's metadata (ValRP)
+    exclude nothing."""
+    mask = pd.Series(False, index=meta_df.index)
+    if 'Sample subcategory' in meta_df.columns:
+        mask |= meta_df['Sample subcategory'].isin(EXCLUDE_SUBCATEGORIES)
+    for c in TREATED_STATUS_COLS:
+        if c in meta_df.columns:
+            mask |= meta_df[c].eq('Checked')
+    return mask
+
+
+def is_serum_run(meta_df):
+    """True for runs measured from serum rather than plasma ('Analyte (run)'). Serum runs are
+    kept out of the main analysis and scored separately."""
+    if 'Analyte (run)' not in meta_df.columns:
+        return pd.Series(False, index=meta_df.index)
+    return meta_df['Analyte (run)'].eq('Serum')
 
 # ---------------------------------------------------------------------------
 # Lancet-Style Figure Configuration
@@ -206,7 +236,9 @@ def set_lancet_style():
 
 def add_panel_label(ax, label, x=-0.12, y=1.08, fontsize=12):
     """Add a bold panel label (A, B, C...) to an axes."""
-    ax.text(x, y, label, transform=ax.transAxes,
+    # gid marks it as a panel letter: save_panel() hides it, because the assembled figures
+    # (src/assemble_figures.py) set every letter at its published position themselves.
+    ax.text(x, y, label, transform=ax.transAxes, gid='panel_label',
             fontsize=fontsize, fontweight='bold', va='top', ha='left')
 
 
@@ -284,9 +316,16 @@ def save_panel(fig, figure, letter, name, formats=('svg', 'pdf', 'png'), close=T
     out_dir = config.PANELS / figure
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = out_dir / f'{letter}_{name}'
+    # Panel letters are set by the figure assembler, not baked into the panel files.
+    from matplotlib.text import Text
+    hidden = [t for t in fig.findobj(Text) if t.get_gid() == 'panel_label' and t.get_visible()]
+    for t in hidden:
+        t.set_visible(False)
     for fmt in formats:
         fig.savefig(f'{stem}.{fmt}', bbox_inches='tight',
                     dpi=300 if fmt == 'png' else None)
+    for t in hidden:
+        t.set_visible(True)
     print(f'  {figure}/{letter}_{name}')
     if close:
         plt.close(fig)
@@ -345,15 +384,13 @@ def load_discovery_data():
     meta_df = meta_df.loc[common]
 
     # Apply policy exclusions (sample subcategories that should never be in analyses)
-    if 'Sample subcategory' in meta_df.columns:
-        excl_mask = meta_df['Sample subcategory'].isin(EXCLUDE_SUBCATEGORIES)
-        if excl_mask.any():
-            n_excl = int(excl_mask.sum())
-            keep_idx = meta_df.index[~excl_mask]
-            prot_df = prot_df.loc[keep_idx]
-            meta_df = meta_df.loc[keep_idx]
-            print(f"  Excluded {n_excl} samples by EXCLUDE_SUBCATEGORIES policy "
-                  f"(see paper_utils.EXCLUDE_SUBCATEGORIES)")
+    excl_mask = policy_exclusion_mask(meta_df) | is_serum_run(meta_df)
+    if excl_mask.any():
+        n_excl = int(excl_mask.sum())
+        keep_idx = meta_df.index[~excl_mask]
+        prot_df = prot_df.loc[keep_idx]
+        meta_df = meta_df.loc[keep_idx]
+        print(f"  Excluded {n_excl} samples by policy (see paper_utils.policy_exclusion_mask)")
 
     # Build gene dictionary from DIA-NN report.pg_matrix.tsv header
     gene_dict = {}
@@ -407,7 +444,7 @@ def load_discovery_data():
     return prot_df, meta_df, gene_dict
 
 
-def load_validation_metadata(cohort):
+def load_validation_metadata(cohort, include_serum=False):
     """Load aligned metadata for a validation cohort.
 
     Reads from prep_02_align_metadata.py output files which have:
@@ -419,7 +456,9 @@ def load_validation_metadata(cohort):
     Parameters
     ----------
     cohort : str
-        One of 'Val1', 'Val2', 'Val4', 'ValRP'.
+        One of 'Val1', 'Val2', 'Val3', 'Val4', 'ValRP'.
+    include_serum : bool
+        Keep runs measured from serum (default: plasma runs only).
 
     Returns
     -------
@@ -429,14 +468,15 @@ def load_validation_metadata(cohort):
     meta_path = os.path.join(ALIGNED_DIR, f'OvCa_{cohort}_metadata_aligned.txt')
     meta_df = pd.read_csv(meta_path, sep='\t', index_col=0)
 
-    # Apply policy exclusions (no-op if 'Sample subcategory' column missing, e.g. ValRP)
-    if 'Sample subcategory' in meta_df.columns:
-        excl_mask = meta_df['Sample subcategory'].isin(EXCLUDE_SUBCATEGORIES)
-        if excl_mask.any():
-            n_excl = int(excl_mask.sum())
-            meta_df = meta_df[~excl_mask].copy()
-            print(f"  [{cohort}] Excluded {n_excl} samples by EXCLUDE_SUBCATEGORIES policy")
-    return meta_df
+    # Apply policy exclusions (no-op for columns a cohort lacks, e.g. ValRP)
+    excl_mask = policy_exclusion_mask(meta_df)
+    if excl_mask.any():
+        print(f"  [{cohort}] Excluded {int(excl_mask.sum())} samples by policy")
+    # Serum runs are not part of the main (plasma) analysis; include_serum=True keeps them
+    # for the separate serum analysis.
+    if not include_serum:
+        excl_mask |= is_serum_run(meta_df)
+    return meta_df[~excl_mask].copy()
 
 
 def get_validation_dir(cohort):

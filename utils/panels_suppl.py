@@ -798,7 +798,9 @@ def figS8_confusion(val, cohorts, letter="A"):
     import seaborn as sns
     from sklearn.metrics import confusion_matrix
 
-    fig, axes = plt.subplots(2, 3, figsize=(7.2, 5.0))
+    # one row, as in the published figure (482 x 87 pt)
+    fig, axes = plt.subplots(1, len(cohorts), figsize=(6.7, 1.3))
+    axes = np.atleast_1d(axes)
     for i, c in enumerate(cohorts):
         ax = axes.flat[i]
         _, y, p = val[c]
@@ -810,8 +812,8 @@ def figS8_confusion(val, cohorts, letter="A"):
                     ax=ax, xticklabels=["Ben", "Mal"], yticklabels=["Ben", "Mal"],
                     annot_kws={"fontsize": 6}, square=True)
         ax.set_title(c, fontsize=7, pad=3)
-        ax.set_xlabel("Predicted" if i >= 3 else "", fontsize=6)
-        ax.set_ylabel("True" if i % 3 == 0 else "", fontsize=6)
+        ax.set_xlabel("Predicted" if i == len(cohorts) // 2 else "", fontsize=6)
+        ax.set_ylabel("True" if i == 0 else "", fontsize=6)
         ax.tick_params(labelsize=6)
         if i == 0:
             add_panel_label(ax, letter, x=-0.32, y=1.22)

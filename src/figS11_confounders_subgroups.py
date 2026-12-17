@@ -4,7 +4,7 @@
   B  mutation carrier status: BRCA/Lynch carriers vs non-carriers
   C  age 50-70 subgroup against the full cohort
   D  BMI below 25 vs 25 and above
-  E  per-stage AUC against all pooled benigns (FIGO I-IV, plus STIC if present)
+  E  epithelial carcinoma by FIGO stage vs all benign masses (within-cohort pairs, Val1-4)
   F  the individual STIC pre-invasive samples, which are too few for an AUC
 
 A-D ask whether performance holds inside strata of the covariates that shape the plasma
@@ -17,7 +17,7 @@ Each panel is drawn by the builder in `utils/panels_suppl.py` that the notebook 
 is saved on its own -- the figures in the paper were assembled from these panels.
 
 Reads
-  config.CACHES/ADAPT_MS_EN_Sequential_results.pkl; validation aligned tables
+  config.CACHES/figureS7_subgroup_aucs.tsv (ADAPT-MS Basic); validation aligned tables
 
 Writes
   config.PANELS/SupplFigureS11/{A..F}_*.{svg,pdf,png}
@@ -39,7 +39,7 @@ from utils import panels_suppl as suppl, nbutils
 warnings.filterwarnings('ignore')
 set_lancet_style()
 
-FIG = 'SupplFigureS11'
+FIG = 'SupplFigureS10'   # renumbered S11 -> S10 (2026-12-17)
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 # Panels that are a straight two-arm forest: (letter, subgroup tags, title)
 FOREST_PANELS = [('A', ['Post-meno', 'Pre-meno'],       'Menopausal status'),
@@ -69,15 +69,15 @@ for c in COHORTS:
 save_panel(suppl.figS11_forest(rows, 'C', 'Age 50-70 subgroup vs full cohort'),
            FIG, 'C', 'age_subgroup')
 
-# E is pooled, not per cohort: each FIGO stage is scored against ALL benigns, so the
-# comparison a clinician faces (this stage vs a benign mass) is the one plotted.
+# E: invasive epithelial carcinoma by FIGO stage against all benign masses (Val1-Val4,
+# within-cohort pairs, as Figure 5C); borderline / non-epithelial tumours are in Figure 5C.
 rows = []
-pooled = get('REF', 'Pooled', 'All val (pooled)')
+pooled = get('E', 'Within-cohort', 'Epithelial carcinoma, all stages')
 if pooled is not None:
-    rows.append(('All val (pooled)', pooled['auc'], pooled['lo'], pooled['hi'],
+    rows.append((f"All stages ({int(pooled['n_mal'])})", pooled['auc'], pooled['lo'], pooled['hi'],
                  int(pooled['n']), '#222222'))
 for st in ['I', 'II', 'III', 'IV']:
-    info = get('E', 'Pooled', f'Stage {st} vs all Benign')
+    info = get('E', 'Within-cohort', f'Stage {st} vs all Benign')
     if info is None:
         rows.append((f'Stage {st} vs Benign', np.nan, np.nan, np.nan, 0,
                      POOLED_COLORS['Malignant']))
@@ -89,7 +89,7 @@ if len(stic_rows):
     i = stic_rows.iloc[0]
     rows.append((f"STIC (n_mal={int(i['n_mal'])})", i['auc'], i['lo'], i['hi'],
                  int(i['n']), '#888'))
-save_panel(suppl.figS11_forest(rows, 'E', 'Per-stage AUC (vs all benigns, pooled)'),
+save_panel(suppl.figS11_forest(rows, 'E', 'Epithelial carcinoma by FIGO stage'),
            FIG, 'E', 'figo_stage')
 
 save_panel(suppl.figS11_stic(stic), FIG, 'F', 'stic_samples')

@@ -18,6 +18,10 @@ data/
 │   ├── diann/         a full-study DIA-NN protein-group matrix (protein-to-gene mapping),
 │   │                  and one protein-group matrix per validation sample from single-sample
 │   │                  searches, in one folder per validation cohort (Val1 ... ValRP)
+│   ├── annotations/   INTERNAL record-level annotation exports used only for Figure 6
+│   │                  (discovery pathology free text and protocol deviations, family
+│   │                  history, analyte); locations can be overridden with the OVCA_ANNOT_*
+│   │                  environment variables listed in config.py
 │   └── (xlsx)         published plasma-QC marker panels (platelet, erythrocyte, PBMC) used
 │                      for the contamination indices in Supplementary Figure S7
 └── curated/

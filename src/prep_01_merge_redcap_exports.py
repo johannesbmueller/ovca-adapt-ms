@@ -1,11 +1,14 @@
 """Build the canonical merged RedCap export.
 
-The plain RedCap DATA_LABELS export drops the secondary-sample columns (the "other
-proteomics sample" plate/well/analyte fields). This merges them back in from the previous
-export, so downstream steps see every sample a patient contributed.
+The current study-database export (DATA_LABELS) is the source of truth for every field it
+contains. Fields it does not carry are taken over from the previous merged export, matched
+on record and repeat instance: alcohol consumption (patient level) and, for older exports
+that lacked them, the secondary-sample columns ("other proteomics sample" plate/well/
+analyte). Identifying fields (names, record numbers, dates) are never read.
 
 Reads
-  data/raw/redcap/  the DATA_LABELS export and the previous merged CSV
+  data/raw/redcap/clinical_export_labels.csv    current export (de-identified columns)
+  data/raw/redcap/clinical_metadata_previous.csv previous merged export
 
 Writes
   data/raw/redcap/clinical_metadata_merged.csv  (config.REDCAP_EXPORT)
@@ -13,54 +16,49 @@ Writes
 import os, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config
-from pathlib import Path
 import pandas as pd
-import numpy as np
 
-ROOT = Path(str(config.REPO_ROOT))
+ROOT = config.DATA_RAW / 'redcap'
 NEW_CSV = ROOT / 'clinical_export_labels.csv'
 CUR_CSV = ROOT / 'clinical_metadata_previous.csv'
 OUT_CSV = ROOT / 'clinical_metadata_merged.csv'
 
-MISSING_COLS = [
-    'What was the Patients fasting status?',
-    'Proteomics Sample Analyte',
-    'Other Proteomics Sample Analyte',
-    'Proteomics  other sample Plate ID',
-    'Proteomics other smaple Well ID for Plate',
-    'Tissue Culture ID (TCID)',
-]
+# Never read, even if a raw export containing them is placed here by mistake.
+IDENTIFYING = {'Medical Record number', 'Full name (Last name, first name)', 'Date of Birth',
+               'Date of visit (MM/DD/YY)', 'Surgery date', 'Date of blood collection',
+               'Processing date', 'Ultrasound date', 'Date of diagnosis '}
+# Column renamed between export versions -> keep the name the downstream steps expect.
+RENAME = {'CA-125 at the time of blood collection (within 1 month, but closest)':
+          'CA-125 at the time of blood collection (within 1 week)'}
 
-new = pd.read_csv(NEW_CSV)
-cur = pd.read_csv(CUR_CSV)
-print(f'NEW: {new.shape}  CUR: {cur.shape}')
+hdr = pd.read_csv(NEW_CSV, nrows=0).columns
+new = pd.read_csv(NEW_CSV, usecols=[c for c in hdr if c not in IDENTIFYING], low_memory=False).rename(columns=RENAME)
+cur = pd.read_csv(CUR_CSV, low_memory=False).rename(columns=RENAME)
+print(f'NEW: {new.shape}  PREVIOUS: {cur.shape}')
 
-def keyize(rid, rpt):
+missing = [c for c in cur.columns if c not in new.columns and c not in IDENTIFYING]
+print(f'taken over from previous export: {missing}')
+
+
+def key(rid, rpt):
     return (rid, 'BASE' if pd.isna(rpt) else float(rpt))
 
-cur_lookup = {}
-for _, r in cur.iterrows():
-    cur_lookup[keyize(r['Record ID '], r['Repeat Instance'])] = {c: r[c] for c in MISSING_COLS}
 
+lookup = {key(r['Record ID '], r['Repeat Instance']): r for _, r in cur.iterrows()}
 merged = new.copy()
-for c in MISSING_COLS:
-    merged[c] = pd.NA  # nullable type so str fills don't trigger dtype warnings
-
+for c in missing:
+    merged[c] = pd.NA
 n_filled = 0
 for i, r in merged.iterrows():
-    k = keyize(r['Record ID '], r['Repeat Instance'])
-    if k in cur_lookup:
-        for c in MISSING_COLS:
-            merged.at[i, c] = cur_lookup[k][c]
+    old = lookup.get(key(r['Record ID '], r['Repeat Instance']))
+    if old is not None:
+        for c in missing:
+            merged.at[i, c] = old[c]
         n_filled += 1
-print(f'Filled missing cols on {n_filled} rows')
+print(f'matched {n_filled} of {len(merged)} rows to the previous export')
 
-# Restore column order
-ordered = [c for c in cur.columns if c in merged.columns]
-for c in merged.columns:
-    if c not in ordered: ordered.append(c)
+ordered = [c for c in cur.columns if c in merged.columns] + [c for c in merged.columns if c not in cur.columns]
 merged = merged[ordered]
-
 print(f'OUT: {merged.shape}, O-RADS non-null: {merged["O-RADS V-2"].notna().sum()}')
 merged.to_csv(OUT_CSV, index=False)
 print(f'Saved: {OUT_CSV}')

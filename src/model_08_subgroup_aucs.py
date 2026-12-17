@@ -1,4 +1,4 @@
-"""Subgroup AUCs of the sequential classifier, for Supplementary Figure S11 A-E.
+"""Subgroup AUCs of ADAPT-MS Basic (the headline classifier), for Supplementary Figure S11 A-E.
 
 Discrimination within prespecified clinical subgroups, each with a 2000-resample bootstrap
 95% CI:
@@ -7,9 +7,17 @@ Discrimination within prespecified clinical subgroups, each with a 2000-resample
   B  germline mutation carrier (BRCA / Lynch / other) vs non-carrier, per cohort
   C  age 50-70, per cohort (plus each cohort in full, as the reference)
   D  BMI below 25 vs 25 and above, per cohort
-  E  each FIGO stage (I-IV) against ALL benign masses pooled across cohorts, and the STIC
-     pre-invasive cases likewise. Stages subdivide the malignant class, so a within-stage
-     AUC is undefined; "stage X vs every benign" is the comparison a clinician faces.
+  E  invasive EPITHELIAL ovarian carcinoma by FIGO stage (I-IV) against all benign masses,
+     Val1-Val4 (ValRP carries no stage or histology). Only pairs from the SAME cohort enter,
+     as in Figure 5C, so between-cohort score offsets do not contribute; CI from 2000
+     bootstraps within cohort and class. Borderline and non-epithelial tumours, which make
+     up most FIGO stage I cases, are shown by histology in Figure 5C instead. The STIC
+     pre-invasive cases (n=2) are kept as before (pooled against all benign).
+
+     Until 2026-12-17 E scored every FIGO stage regardless of histology against the benign
+     masses of all five cohorts: stage I (n=26) was then 12 borderline, 8 non-epithelial,
+     1 metastasis and only 5 epithelial carcinomas, and ValRP benigns (no staged cancers)
+     added a cross-cohort offset -- 0.73 for "stage I" against 0.94 for epithelial I-II.
 
 A subgroup enters only with at least 5 samples and both classes present.
 
@@ -19,7 +27,10 @@ percentiles. Each subgroup has its own seed, 42 + its position in the task list,
 order in which tasks are added below is part of the method.
 
 Reads
-  config.CACHES/ADAPT_MS_EN_Sequential_results.pkl; validation aligned metadata
+  config.CACHES/ADAPT_MS_EN_Basic_results.pkl; validation aligned metadata
+  (in the recal set the Sequential slot holds the recalibrated stream, whose time-varying
+  site offset moves within-cohort AUCs slightly -- subgroup discrimination is reported for
+  Basic, like the headline and Figure 5)
 
 Writes
   config.CACHES/figureS7_subgroup_aucs.tsv   (read by figS11_confounders_subgroups.py)
@@ -72,7 +83,7 @@ def stage_group(s):
     return None
 
 
-with open(config.CACHES / 'ADAPT_MS_EN_Sequential_results.pkl', 'rb') as fh:
+with open(config.CACHES / 'ADAPT_MS_EN_Basic_results.pkl', 'rb') as fh:
     results = pickle.load(fh)['all_results']
 meta = {c: load_validation_metadata(c) for c in COHORTS}
 
@@ -140,8 +151,56 @@ for c in COHORTS:
     add_subgroup('D', c, 'BMI<25', (bmi < 25) & bmi.notna())
     add_subgroup('D', c, 'BMI>=25', (bmi >= 25) & bmi.notna())
 
-# E: each stage (and STIC) against every benign mass, pooled
-stage_mal = {k: [] for k in ('I', 'II', 'III', 'IV')}
+# E: epithelial carcinoma by stage vs benign masses, within-cohort pairs (Val1-Val4)
+E_COH = ['Val1', 'Val2', 'Val3', 'Val4']
+
+
+def epithelial_carcinoma(sub):
+    return isinstance(sub, str) and sub.startswith('Malignant- ovarian epithelial')
+
+
+recs = []
+for c in E_COH:
+    r, m = results[c], meta[c]
+    m = m.reindex(r['sample'])
+    for (_, row), y, p in zip(m.iterrows(), r['true_label_encoded'].astype(int), r['probability']):
+        st = stage_group(row.get('Ovarian Cancer Stage')) if y == 0 else None
+        recs.append(dict(cohort=c, mal=int(y == 0), s=1 - float(p),
+                         stage=st if epithelial_carcinoma(row.get('Sample subcategory')) else None,
+                         stic=(y == 0 and st == 'STIC')))
+E = pd.DataFrame(recs)
+
+
+def pair_auc(df, mal_mask):
+    w = n = 0.0
+    for c, g in df.groupby('cohort'):
+        a = g[(g.mal == 1) & mal_mask.loc[g.index]].s.values[:, None]
+        b = g[g.mal == 0].s.values[None, :]
+        w += ((a > b) + .5 * (a == b)).sum(); n += a.size * b.size
+    return w / n if n else np.nan
+
+
+E_ROWS = [(f'Stage {st} vs all Benign', E.stage == st) for st in ('I', 'II', 'III', 'IV')]
+E_ROWS.insert(0, ('Epithelial carcinoma, all stages', E.stage.notna()))
+groups = {(c, k): np.where((E.cohort == c) & (E.mal == k))[0] for c in E_COH for k in (0, 1)}
+rng = np.random.RandomState(42)
+boot = {lab: [] for lab, _ in E_ROWS}
+for _ in range(N_BOOT):
+    take = np.concatenate([rng.choice(v, len(v)) for v in groups.values()])
+    Eb = E.iloc[take].reset_index(drop=True)
+    for lab, mk in E_ROWS:
+        boot[lab].append(pair_auc(Eb, mk.iloc[take].reset_index(drop=True)))
+E_OUT = []
+for lab, mk in E_ROWS:
+    nm = int(((E.mal == 1) & mk).sum())
+    if nm < 3:
+        continue
+    bb = np.array(boot[lab]); bb = bb[~np.isnan(bb)]
+    E_OUT.append(dict(panel='E', cohort='Within-cohort', label=lab, n=nm + int((E.mal == 0).sum()),
+                      n_mal=nm, n_ben=int((E.mal == 0).sum()), auc=pair_auc(E, mk),
+                      lo=np.percentile(bb, 2.5), hi=np.percentile(bb, 97.5)))
+
+# STIC pre-invasive cases, pooled against every benign mass (unchanged)
 stic, benign = [], []
 for c in COHORTS:
     r, m = results[c], meta[c]
@@ -151,19 +210,8 @@ for c in COHORTS:
         continue
     stage_of = dict(zip(m.index, m['Ovarian Cancer Stage'].apply(stage_group)))
     for _, row in r.iterrows():
-        if int(row['true_label_encoded']) != 0:
-            continue
-        st = stage_of.get(row['sample'])
-        if st == 'STIC':
+        if int(row['true_label_encoded']) == 0 and stage_of.get(row['sample']) == 'STIC':
             stic.append((0, float(row['probability'])))
-        elif st in stage_mal:
-            stage_mal[st].append((0, float(row['probability'])))
-for st, mal in stage_mal.items():
-    if len(mal) < 5:
-        continue
-    pts = mal + benign
-    add(f'E|Pooled|Stage {st}', [t[0] for t in pts], [t[1] for t in pts],
-        panel='E', cohort='Pooled', label=f'Stage {st} vs all Benign')
 if stic:
     pts = stic + benign
     add('E|Pooled|STIC vs all Benign', [t[0] for t in pts], [t[1] for t in pts],
@@ -187,6 +235,7 @@ for i, (key, (y, p)) in enumerate(tasks.items()):
                      n_mal=d['n_mal'], n_ben=d['n_ben'],
                      auc=b[0] if b else np.nan, lo=b[1] if b else np.nan,
                      hi=b[2] if b else np.nan))
+rows += E_OUT  # E: point estimate (not bootstrap mean), within-cohort pairs
 out = config.CACHES / 'figureS7_subgroup_aucs.tsv'
 pd.DataFrame(rows).to_csv(out, sep='\t', index=False, float_format='%.4f')
 print(f'wrote {out}')

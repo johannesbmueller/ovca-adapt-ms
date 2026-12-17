@@ -27,6 +27,10 @@ warnings.filterwarnings('ignore')
 
 RES = str(config.CACHES)
 VAL = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
+# OVCA_VARIANT=noMtO: the same summaries for the analysis without metastasis to the ovary
+# (discovery CV and the discovery-vs-validation test are main-analysis only).
+VARIANT = os.environ.get('OVCA_VARIANT', '')
+TAG = f'_{VARIANT}' if VARIANT else ''
 
 
 def delong(y, s):
@@ -91,18 +95,19 @@ out = []
 print('=' * 96)
 print('FIGURE 4 — classifier configurations across the five validation cohorts')
 print('=' * 96)
-for cfg, pkl in [('ADAPT-MS Sequential (oracle)', 'ADAPT_MS_EN_Sequential_results.pkl'),
-                 ('ADAPT-MS Basic', 'ADAPT_MS_EN_Basic_results.pkl')]:
+for cfg, pkl in [(config.PRIMARY_LABEL, f'ADAPT_MS_EN_Sequential{TAG}_results.pkl'),
+                 (config.SECOND_CONFIG if not TAG else
+                  ('ADAPT-MS Basic', f'ADAPT_MS_EN_Basic{TAG}_results.pkl'))]:
     with open(os.path.join(str(config.CACHES), pkl), 'rb') as fh:
         R = pickle.load(fh)['all_results']
     per = {c: (1 - R[c]['true_label_encoded'].values, 1.0 - R[c]['probability'].values)
-           for c in VAL}
+           for c in VAL if c in R}
     out = report(cfg, per, out)
 
 print('\n' + '=' * 96)
 print('FIGURE 5 — comparators on the O-RADS-available subset (Val1-Val4)')
 print('=' * 96)
-m = pd.read_csv(os.path.join(RES, 'figure5_per_sample_predictions.tsv'), sep='\t')
+m = pd.read_csv(os.path.join(RES, f'figure5_per_sample_predictions{TAG}.tsv'), sep='\t')
 m4 = m[m['cohort'].isin(['Val1', 'Val2', 'Val3', 'Val4'])]
 for label, col in [('Figure 3: proteomics (ADAPT-MS)', 'p_mal_oracle'),
                    ('Figure 3: proteomics + O-RADS', 'p_mal_prot_plus_orads'),
@@ -118,22 +123,26 @@ print('\n' + '=' * 96)
 print('DISCOVERY 5-fold CV — folds as the replication unit')
 print('=' * 96)
 cv = pd.read_csv(os.path.join(RES, 'discovery_cv_predictions.tsv'), sep='\t')
-for mode in ('oracle', 'basic'):
+for mode in (() if VARIANT else ('oracle', 'basic')):
     d = cv[cv['mode'] == mode]
     per = {f'fold{f}': (g['y_mal'].values, g['p_mal'].values)
            for f, g in d.groupby('fold')}
     out = report(f'Discovery 5-fold CV ({mode})', per, out)
 
 T = pd.DataFrame(out)
-T.to_csv(os.path.join(RES, 'random_effects_summaries.tsv'), sep='\t', index=False,
+T.to_csv(os.path.join(RES, f'random_effects_summaries{TAG}.tsv'), sep='\t', index=False,
          float_format='%.4f')
+
+if VARIANT:
+    print(f'\nwrote {os.path.join(RES, f"random_effects_summaries{TAG}.tsv")}')
+    sys.exit(0)
 
 # --- discovery vs validation, now at the level of the replication unit ---
 print('\n' + '=' * 96)
 print('Discovery vs validation at COHORT/FOLD level (random-effects estimates)')
 print('=' * 96)
-d_row = T[T['quantity'] == 'Discovery 5-fold CV (oracle)'].iloc[0]
-v_row = T[T['quantity'] == 'ADAPT-MS Sequential (oracle)'].iloc[0]
+d_row = T[T['quantity'] == f'Discovery 5-fold CV ({config.PRIMARY_MODE})'].iloc[0]
+v_row = T[T['quantity'] == config.PRIMARY_LABEL].iloc[0]
 se_d = (d_row['re_hi'] - d_row['re_lo']) / (2 * 1.96)
 se_v = (v_row['re_hi'] - v_row['re_lo']) / (2 * 1.96)
 diff = d_row['re_auc'] - v_row['re_auc']

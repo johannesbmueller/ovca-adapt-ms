@@ -72,7 +72,8 @@ if SUFFIX:
 # Assembles the proteomics-only run, the O-RADS-augmented run, proxy-ROMA and the three
 # discovery-trained comparators, then the matched 1:1 comparisons. The notebooks call the
 # same function, so figure and notebook cannot diverge.
-f5 = nbutils.fig4_inputs(config.CACHES, config.ALIGNED_METADATA, COHORTS, CA125_COL)
+f5 = nbutils.fig4_inputs(config.CACHES, config.ALIGNED_METADATA, COHORTS, CA125_COL,
+                         suffix='noMtO' if SUFFIX == 'noMtO' else '')
 
 # Two of those frames are persistent outputs, read back by the master results table and by
 # the random-effects summary.

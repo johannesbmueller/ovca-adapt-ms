@@ -78,8 +78,8 @@ def metrics(y, s, thr):
 rows = []
 
 # ---- ADAPT-MS configurations, per cohort + pooled ----
-for label, pkl in [('ADAPT-MS Sequential (oracle)', 'ADAPT_MS_EN_Sequential_results.pkl'),
-                   ('ADAPT-MS Basic', 'ADAPT_MS_EN_Basic_results.pkl')]:
+for label, pkl in [(config.PRIMARY_LABEL, 'ADAPT_MS_EN_Sequential_results.pkl'),
+                   config.SECOND_CONFIG]:
     p = os.path.join(str(config.CACHES), pkl)
     if not os.path.exists(p):
         print(f'skip {label}: {pkl} not found')

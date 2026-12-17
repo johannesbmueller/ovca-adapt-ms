@@ -37,7 +37,7 @@ ADAPT-MS, and it is the honest baseline for "why refit at all?".
 
 Feature selection, hyper-parameters, seeds, the binary task and the training samples are taken
 from SequentialOvCaClassifierV2 itself, so the only difference from ADAPT-MS Basic is the
-fixed model. Both relaxed-list sizes are run: top-125 (matching Sequential) and top-75
+fixed model. Both relaxed-list sizes are run: config.TOPN_SEQUENTIAL (matching Sequential) and config.TOPN_BASIC
 (matching Basic), so each ADAPT-MS configuration has a like-for-like static counterpart.
 
 Reads
@@ -72,8 +72,8 @@ COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 BETWEEN = 'pooled_category'
 CATEGORY1, CATEGORY2 = 'Malignant', 'Benign adnexal mass'   # 0 = malignant, 1 = benign
 SEED = 42
-CONFIGS = [('Sequential', 125, 'ADAPT_MS_EN_Sequential_results.pkl'),
-           ('Basic', 75, 'ADAPT_MS_EN_Basic_results.pkl')]
+CONFIGS = [('Sequential', config.TOPN_SEQUENTIAL, 'ADAPT_MS_EN_Sequential_results.pkl'),
+           ('Basic', config.TOPN_BASIC, 'ADAPT_MS_EN_Basic_results.pkl')]
 
 prot_df, meta_df, _ = load_discovery_data()
 

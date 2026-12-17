@@ -3,8 +3,9 @@
   A  decision-curve analysis: net benefit against threshold probability, versus treat-all
      and treat-none
   B  sensitivity and specificity against the decision threshold
-  C  calibration -- predicted against observed malignancy risk
-  D  metrics at a set of operating thresholds
+  C  metrics at a set of operating thresholds
+  (the calibration panel was dropped on 2026-12-17: calibration is shown once, in
+  Supplementary Figure S12 B)
 
 Pooled over the validation samples, using the Sequential configuration. Supplementary
 Figure S10 asks the same four questions of proteomics combined with O-RADS.
@@ -16,7 +17,7 @@ Reads
   config.CACHES/ADAPT_MS_EN_Sequential_results.pkl
 
 Writes
-  config.PANELS/SupplFigureS09/{A..D}_*.{svg,pdf,png}
+  config.PANELS/SupplFigureS09/{A..C}_*.{svg,pdf,png}
 """
 import os
 import sys
@@ -40,7 +41,6 @@ y, p = nbutils.figS9_inputs(config.CACHES, COHORTS)
 print(f'\nwriting panels -> {config.PANELS / FIG}')
 save_panel(suppl.figS9_dca(y, p, 'A'),              FIG, 'A', 'decision_curve')
 save_panel(suppl.figS9_sens_spec(y, p, 'B'),        FIG, 'B', 'sensitivity_specificity')
-save_panel(suppl.figS9_calibration(y, p, 'C'),      FIG, 'C', 'calibration')
-save_panel(suppl.figS9_threshold_table(y, p, 'D'),  FIG, 'D', 'operating_points')
+save_panel(suppl.figS9_threshold_table(y, p, 'C'),  FIG, 'C', 'operating_points')
 
 print('\nSupplementary Figure S9 panels complete.')

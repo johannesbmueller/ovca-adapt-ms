@@ -29,12 +29,14 @@ re-run; see [Reproducing the analysis](#reproducing-the-analysis).
 | [`01_figure2_discovery`](notebooks/01_figure2_discovery.ipynb) | Figure 2 A–H: ANOVA heatmap, volcano plots, fold-change comparison, marker proteins |
 | [`02_covariate_structure`](notebooks/02_covariate_structure.ipynb) | Supplementary Figure S4 A–J: histological lineages, co-expression network, covariate structure and confounding |
 | [`03_run_adaptms`](notebooks/03_run_adaptms.ipynb) | Trains and runs both ADAPT-MS configurations (Basic and Sequential) from scratch |
-| [`04_ml_figures`](notebooks/04_ml_figures.ipynb) | Figure 3 A–F (classification performance) and Figure 4 A–G (integration with O-RADS ultrasound and single biomarkers) |
+| [`04_ml_figures`](notebooks/04_ml_figures.ipynb) | Figure 3 A–F (classification performance), Figure 4 A–G (integration with O-RADS ultrasound and single biomarkers), Figure 5 A–F (case mix and cohort AUC), Figure 6 A–B (clinical characteristics of false calls) |
 | [`05_tables`](notebooks/05_tables.ipynb) | Table 1, Supplementary Table 1 (cohorts and histology), Supplementary Table 2 (performance by method and cohort) |
-| [`06_supplements`](notebooks/06_supplements.ipynb) | Supplementary Figures S1–S11, panel by panel |
+| [`06_supplements`](notebooks/06_supplements.ipynb) | Supplementary Figures S1–S11, panel by panel (S9 clinical utility, S10 subgroups, S11 sequential recalibration) |
 
 Each panel of each figure is drawn in its own cell. Throughout, **1 = malignant** and every
-score is the predicted probability of malignancy.
+score is the predicted probability of malignancy. The published figure set is
+`OVCA_SET=recal`: the headline classifier is **ADAPT-MS Basic** (top-N 100). The notebooks set
+it themselves, and [`PIPELINE.md`](PIPELINE.md) section 6 lists the run order.
 
 ## Repository layout
 ```
@@ -47,11 +49,14 @@ ovca-adapt-ms/
 │   ├── panels_suppl.py        # drawing: supplementary-figure panels
 │   ├── table_builders.py      # Table 1 / Supplementary Table 1 construction and Excel export
 │   ├── paper_utils.py         # data loaders, palette, statistics helpers
+│   ├── recalibration.py, recal_panels.py   # sequential site recalibration (S11)
+│   ├── exactfig.py, aispec.py # final-layout page drawing (src/exact/)
 │   ├── contamination_panels.py, variant_utils.py
 ├── src/                   # one script per pipeline step, named by what it produces:
 │                          #   prep_*  metadata alignment     model_*  classifier runs
 │                          #   fig0N_* main Figure N          figSNN_* Supplementary Figure SNN
 │                          #   tab*    tables                 stats_*  supporting statistics
+│   └── exact/             # each figure page at its published size and layout
 ├── config.py              # every path, relative to the repository
 ├── data/README.md         # the expected input files (data themselves not distributed)
 ├── PIPELINE.md            # run order of the scripts
@@ -61,7 +66,7 @@ ovca-adapt-ms/
 There is exactly one implementation of every analysis and panel: `utils/nbutils.py` prepares
 the inputs and `utils/panels.py` / `utils/panels_suppl.py` draw them. A `src/` script is a short
 driver that saves the panels to disk; a notebook cell makes the same call and shows the result.
-Figures in the paper were assembled from these panels by hand.
+`src/exact/` draws each page at its published layout. The final figures were finished by hand in Illustrator.
 
 ## Reproducing the analysis
 
@@ -76,7 +81,7 @@ statement of the publication. With the data:
 
 ADAPT-MS uses fixed seeds for feature selection and model fitting. The Basic configuration
 scores every sample independently and reproduces the published predictions exactly. The
-Sequential configuration adds each scored sample to the training set before scoring the next,
+Sequential configuration (default figure set, kept for reference) adds each scored sample to the training set before scoring the next,
 so its predictions also depend on the order in which the samples of a cohort are processed;
 the order of the published run is supplied together with the data.
 

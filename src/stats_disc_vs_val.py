@@ -64,7 +64,7 @@ def delong_var(y, s):
 # data
 # ---------------------------------------------------------------------------
 cv = pd.read_csv(os.path.join(RES, 'discovery_cv_predictions.tsv'), sep='\t')
-cv = cv[cv['mode'] == 'oracle']
+cv = cv[cv['mode'] == config.PRIMARY_MODE]
 y_d, p_d = cv['y_mal'].values, cv['p_mal'].values
 
 with open(str(config.CACHES / 'ADAPT_MS_EN_Sequential_results.pkl'), 'rb') as fh:
@@ -82,7 +82,7 @@ auc_v, var_v, m_v, n_v = delong_var(y_v, p_v)
 diff = auc_d - auc_v
 
 print('=' * 90)
-print('Held-out discovery (5-fold CV) vs pooled validation — ADAPT-MS Sequential/oracle')
+print(f'Held-out discovery (5-fold CV) vs pooled validation — {config.PRIMARY_LABEL} (CV mode {config.PRIMARY_MODE})')
 print('=' * 90)
 print(f'  discovery  AUC {auc_d:.4f}  SE {np.sqrt(var_d):.4f}   '
       f'n={m_d + n_d} ({m_d} malignant, {n_d} benign)')
@@ -155,9 +155,9 @@ print(f'  (i.e. the data rule out a discovery-validation gap larger than '
       f'{smallest:.3f} AUC)')
 
 pd.DataFrame([
-    dict(quantity='AUC discovery (5-fold CV, oracle)', value=auc_d, se=np.sqrt(var_d),
+    dict(quantity=f'AUC discovery (5-fold CV, {config.PRIMARY_MODE})', value=auc_d, se=np.sqrt(var_d),
          n=m_d + n_d, note=f'{m_d} malignant / {n_d} benign'),
-    dict(quantity='AUC validation (pooled, oracle)', value=auc_v, se=np.sqrt(var_v),
+    dict(quantity=f'AUC validation (pooled, {config.PRIMARY_LABEL})', value=auc_v, se=np.sqrt(var_v),
          n=m_v + n_v, note=f'{m_v} malignant / {n_v} benign'),
     dict(quantity='difference (disc - val)', value=diff, se=se_diff, n=np.nan,
          note=f'95% CI [{lo:.4f}, {hi:.4f}]'),

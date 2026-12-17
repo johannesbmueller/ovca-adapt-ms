@@ -44,7 +44,7 @@ def prediction_source(caches=None, verbose=False, prefer=None):
     committed tables carry opaque ids by design, so such a join cannot work from them.
     """
     import config
-    preds = Path(str(config.RESULTS)) / "predictions"
+    preds = Path(str(config.PREDICTIONS))
     if prefer != "caches" and (preds / "adaptms_predictions.tsv").exists():
         if verbose:
             print(f"predictions: {preds}")
@@ -252,13 +252,18 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
 
     caches = Path(caches)
     tag = f"_{suffix}" if suffix else ""
+    import config
     spec = [
         ("Oracle", f"ADAPT_MS_EN_Sequential{tag}_results.pkl", METHOD_COLORS["oracle"],
-         "ADAPT-MS Sequential (oracle)", "Seq. oracle", True),
+         config.PRIMARY_LABEL, config.PRIMARY_SHORT, True),
         ("Basic", f"ADAPT_MS_EN_Basic{tag}_results.pkl", METHOD_COLORS["basic"],
          "ADAPT-MS Basic", "Basic", True),
     ]
-    if not suffix:
+    if config.FIGURE_SET == 'recal':
+        # Recal set (2026-12-17): Figure 3 reports discrimination of ADAPT-MS Basic only; the
+        # recalibrated stream is a calibration result (Supplementary Figure S12).
+        spec = [s_ for s_ in spec if s_[0] == "Basic"]
+    if not suffix and not config.FIGURE_SET:
         # Two configurations from an earlier version of the analysis. They are not part of
         # the paper and no cache for them ships with the repository.
         spec += [
@@ -284,11 +289,12 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
     if verbose:
         print("methods loaded:", list(methods))
 
-    primary_key = "Clinical" if "Clinical" in methods else "Oracle"
+    primary_key = ("Clinical" if "Clinical" in methods
+                   else "Oracle" if "Oracle" in methods else "Basic")
     primary = methods[primary_key]["results"]
 
-    # clinical serum CA-125 on the subsets where it was measured
-    oracle = methods["Oracle"]["results"]
+    # clinical serum CA-125 on the subsets where it was measured (sample lists only)
+    oracle = methods["Oracle" if "Oracle" in methods else "Basic"]["results"]
     ca125_data = {}
     for cohort in cohorts:
         meta = load_validation_metadata(cohort)
@@ -313,7 +319,7 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
                   f"AUC={roc_auc_score(1 - y, matched.values[ok]):.3f}")
 
     # forest rows: per-cohort bootstrap CIs, then one random-effects summary per method
-    forest_rows = []
+    forest_rows, forest_notes = [], {}
     for key in ["Oracle", "Clinical", "Predicted", "Basic"]:
         if key not in methods:
             continue
@@ -332,6 +338,7 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
         n_all = sum(len(mi["results"][c]) for c in cohorts if c in mi["results"])
         forest_rows.append((f"Summary {mi['short']}", re["auc"], re["lo"], re["hi"],
                             n_all, mi["color"], "D"))
+        forest_notes[f"Summary {mi['short']}"] = f"(I$^2$={re['I2']:.0f}%)"
         if verbose:
             print(f'  {mi["short"]:<16} random-effects {re["auc"]:.3f} '
                   f'[{re["lo"]:.3f}-{re["hi"]:.3f}] I2={re["I2"]:.0f}%')
@@ -373,7 +380,7 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
               f"median {e_summary['median_feats']} features/sample")
 
     return dict(methods=methods, primary_key=primary_key, ca125_data=ca125_data,
-                forest_rows=forest_rows, prob_mal=prob_mal, prob_ben=prob_ben,
+                forest_rows=forest_rows, forest_notes=forest_notes, prob_mal=prob_mal, prob_ben=prob_ben,
                 panel_e=panel_e, e_summary=e_summary, discovery_cv=discovery_cv)
 
 
@@ -400,7 +407,7 @@ def boot_auc(y, s, n_boot=2000, seed=42):
     return roc_auc_score(y, s), lo, hi
 
 
-def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
+def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True, suffix=""):
     """Everything the Figure 3 panels need.
 
     Assembles the proteomics-only predictions, the O-RADS-augmented run, proxy-ROMA, and
@@ -410,6 +417,9 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
     Two of the returned frames are also the figure's persistent outputs: `summary` (the
     matched 1:1 table) and `master` (per-sample predictions of every comparator, read back
     by the master results table and the random-effects summary).
+
+    `suffix="noMtO"` runs the analysis without metastasis to the ovary: it reads the noMtO
+    classifier caches and drops MetToOv samples from discovery training and every comparator.
     """
     import pickle
     from sklearn.linear_model import LogisticRegression
@@ -422,7 +432,8 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
            "ca125": METHOD_COLORS["ca125"], "twomark": METHOD_COLORS["twomarker"]}
 
     # 1. proteomics-only canonical predictions
-    pk = pickle.load(open(caches / "ADAPT_MS_EN_Sequential_results.pkl", "rb"))
+    tag = f"_{suffix}" if suffix else ""
+    pk = pickle.load(open(caches / f"ADAPT_MS_EN_Sequential{tag}_results.pkl", "rb"))
     prot = pd.concat([pd.DataFrame({
         "sample_id": pk["all_results"][c]["sample"].values, "cohort": c,
         "y_mal": (1 - pk["all_results"][c]["true_label_encoded"].values).astype(int),
@@ -432,7 +443,7 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
     # 2. the O-RADS run: proteomics-only and proteomics+O-RADS from one pass
     frames = []
     for c in cohorts:
-        f = caches / f"paper_orads_v2_{c}_predictions.tsv"
+        f = caches / f"paper_orads_v2_{c}{tag}_predictions.tsv"
         if not f.exists():
             print(f"  {f.name} missing - cohort skipped")
             continue
@@ -449,13 +460,17 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
     # 3. discovery-trained comparators
     prot_disc, meta_disc, _ = load_discovery_data()
     meta_disc["pooled"] = meta_disc["Sample category"].apply(_pool_label)
-    disc_idx = meta_disc[meta_disc["pooled"].isin([CAT1, CAT2])].index.intersection(prot_disc.index)
+    disc_keep = meta_disc["pooled"].isin([CAT1, CAT2])
+    if suffix == "noMtO":
+        disc_keep &= meta_disc["Sample category"] != "Extraovarian malignancy"
+    disc_idx = meta_disc[disc_keep].index.intersection(prot_disc.index)
     disc_y = (meta_disc.loc[disc_idx, "pooled"] == CAT1).astype(int)
 
     val_meta, val_prot = {}, {}
     for c in cohorts:
         val_prot[c] = pd.read_csv(aligned / f"OvCa_{c}_prot_aligned.txt", sep="\t", index_col=0)
-        val_meta[c] = pd.read_csv(aligned / f"OvCa_{c}_metadata_aligned.txt", sep="\t", index_col=0)
+        from utils.paper_utils import load_validation_metadata
+        val_meta[c] = load_validation_metadata(c)   # policy exclusions + plasma runs only
 
     def pooled_of(m):
         pcol = m["pooled_category"] if "pooled_category" in m.columns else m.get("Sample category")
@@ -505,6 +520,15 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True):
                                 y_mal=int(pooled.loc[sid] == CAT1),
                                 p_mal=float(lr_or.predict_proba([[float(o.loc[sid])]])[0, 1])))
     oradso = pd.DataFrame(or_rows)
+    if suffix == "noMtO":
+        mto = set()
+        for c in cohorts:
+            m = val_meta[c]
+            if "Sample category" in m.columns:
+                mto |= set(m.index[m["Sample category"] == "Extraovarian malignancy"])
+        prot, v2, v2_orads, proxy, ca125, twomark, oradso = (
+            d[~d["sample_id"].isin(mto)].copy() if "sample_id" in d.columns else d
+            for d in (prot, v2, v2_orads, proxy, ca125, twomark, oradso))
     if verbose:
         print(f"proteomics {len(prot)} | O-RADS run {len(v2)} ({len(v2_orads)} with a score) | "
               f"ca125 {len(ca125)} | twomarker {len(twomark)} | orads-only {len(oradso)} | "
@@ -782,6 +806,10 @@ def figS5_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
     data[mode][cohort or 'Mean'][metric] aligned to `topn_grid`.
     """
     import pickle
+    import config
+    # The topn pickles are git-ignored, so look for them in the caches folder first;
+    # the committed predictions folder only carries the aggregate fallback table.
+    pkl_dir = Path(caches) if caches is not None else Path(str(config.CACHES))
     caches, _kind = prediction_source(caches)
     topn_grid, modes, metrics = list(topn_grid), list(modes), list(metrics)
     keys = list(cohorts) + ["Mean"]
@@ -790,7 +818,7 @@ def figS5_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
     for mode in modes:
         data[mode] = {c: {m: [] for m in metrics} for c in keys}
         for topn in topn_grid:
-            pkl = caches / f"ADAPT_MS_V2_topn{topn}_{mode}_results.pkl"
+            pkl = pkl_dir / f"ADAPT_MS_V2_topn{topn}_{mode}_results.pkl"
             if not pkl.exists():
                 missing.append(pkl.name)
                 for c in keys:
@@ -814,6 +842,12 @@ def figS5_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
             for m in metrics:
                 data[mode]["Mean"][m].append(float(np.nanmean(per_cohort[m])))
 
+    if not missing and pkl_dir.exists():
+        # keep the aggregate table (exported to results/predictions/) in step with the pickles
+        rows = [(mode, c, m, t, v) for mode in modes for c in keys for m in metrics
+                for t, v in zip(topn_grid, data[mode][c][m])]
+        pd.DataFrame(rows, columns=["mode", "cohort", "metric", "topn", "value"]).to_csv(
+            pkl_dir / "topn_grid_metrics.tsv", sep="\t", index=False, float_format="%.6f")
     if missing:
         print(f"  {len(missing)} topn pickle(s) missing -> topn_grid_metrics.tsv")
         tbl = pd.read_csv(caches / "topn_grid_metrics.tsv", sep="\t")
@@ -904,8 +938,10 @@ def table_s2(caches, cohorts, ca125_col, verbose=True):
                                    load_validation_metadata)
     rows = []
 
-    for label, method in [("ADAPT-MS Sequential (oracle)", "Sequential"),
-                          ("ADAPT-MS Basic", "Basic")]:
+    import config
+    second = ("Recalibrated" if config.FIGURE_SET == "recal" else "Basic")
+    for label, method in [(config.PRIMARY_LABEL, "Sequential"),
+                          (config.SECOND_CONFIG[0], second)]:
         pred = load_adaptms(method, cohorts, caches)
         if not len(pred):
             print(f"skip {label}: no predictions for {method}")
@@ -1143,10 +1179,15 @@ def module_enrichment(comms, cache_path, timeout=90):
                 timeout=timeout).read().decode()
             e = pd.read_csv(io.StringIO(raw), sep="\t")
             e = e[e["category"].isin(cats)]
+            if e.empty:
+                out[str(ci)] = "no enrichment"
+                continue
             top = e.sort_values("fdr" if "fdr" in e.columns else "p_value").iloc[0]
             out[str(ci)] = f"{cats.get(top['category'], top['category'])}: {top['description']}"
         except Exception:
             out[str(ci)] = "(enrichment n/a)"
+    if "(enrichment n/a)" not in out.values():
+        json.dump(out, open(cache_path, "w"))
     return out
 
 
@@ -1259,7 +1300,8 @@ def figS11_inputs(caches, cohorts, verbose=True):
                 return tag
         return None
 
-    with open(caches / "ADAPT_MS_EN_Sequential_results.pkl", "rb") as fh:
+    # Basic, like model_08_subgroup_aucs.py (headline classifier; 2026-12-17)
+    with open(caches / "ADAPT_MS_EN_Basic_results.pkl", "rb") as fh:
         results = pickle.load(fh)["all_results"]
 
     stic = []

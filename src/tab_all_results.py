@@ -35,8 +35,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 import config
 from utils.paper_utils import load_validation_metadata
 
-OUT_DIR = str(config.REPO_ROOT)
-RES = os.path.join(OUT_DIR, 'exploratory', 'results')
+OUT_DIR = str(config.TABLES)
+RES = str(config.CACHES)
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 CA125_COL = 'CA-125 at the time of blood collection (within 1 week)'
 CA125_THRESHOLD = 35.0

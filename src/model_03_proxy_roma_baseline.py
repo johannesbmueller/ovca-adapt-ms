@@ -40,8 +40,8 @@ import warnings, time, sys
 warnings.filterwarnings('ignore')
 
 ROOT = Path(str(config.REPO_ROOT))
-META_DIR = ROOT / 'aligned_metadata'
-OUT_DIR = ROOT / 'exploratory' / 'results'
+META_DIR = Path(str(config.ALIGNED_METADATA))
+OUT_DIR = Path(str(config.CACHES))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # Log to file + stdout
@@ -116,7 +116,13 @@ def gene_max(prot, uids):
 
 
 def load_cohort(c):
-    meta = pd.read_csv(META_DIR / f'OvCa_{c}_metadata_aligned.txt', sep='\t')
+    from utils.paper_utils import load_validation_metadata, policy_exclusion_mask, is_serum_run
+    if c == 'Discovery':
+        meta = pd.read_csv(META_DIR / f'OvCa_{c}_metadata_aligned.txt', sep='\t', index_col=0)
+        meta = meta[~(policy_exclusion_mask(meta) | is_serum_run(meta))]
+    else:
+        meta = load_validation_metadata(c)   # policy exclusions + plasma runs only
+    meta = meta.reset_index()
     prot = pd.read_csv(META_DIR / f'OvCa_{c}_prot_aligned.txt', sep='\t', index_col=0)
     return meta, prot
 

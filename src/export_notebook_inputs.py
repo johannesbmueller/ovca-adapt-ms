@@ -41,7 +41,7 @@ import config
 
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 CACHES = Path(str(config.CACHES))
-OUT = Path(str(config.RESULTS)) / 'predictions'
+OUT = Path(str(config.PREDICTIONS))
 OUT.mkdir(parents=True, exist_ok=True)
 
 # Methods to export, and the cache each comes from. Only the two that appear in the

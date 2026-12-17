@@ -217,15 +217,117 @@ def fig2_fc_scatter(volcano_mam, volcano_eom, letter="D", top_n=10):
 
 def fig2_marker_box(prot_df, meta_df, protein, gene_name, letter):
     """Panels E-H — log10 intensity of one marker across the four diagnostic categories."""
-    fig, ax = plt.subplots(figsize=(2.1, 2.1))
+    # drawn at its published size (about 108 x 104 pt) so the fonts come out true to size
+    fig, ax = plt.subplots(figsize=(1.55, 1.5))
     plot_protein_box(prot_df, meta_df, protein=protein, gene_name=gene_name,
                      category_col="Sample category", categories=CATEGORY_ORDER,
                      ax=ax, show_points=True)
-    ax.tick_params(labelsize=5)
-    ax.set_ylabel(ax.get_ylabel(), fontsize=5.5)
-    ax.set_title(ax.get_title(), fontsize=7)
-    add_panel_label(ax, letter, x=-0.20, y=1.10)
+    ax.tick_params(labelsize=5.5)
+    plt.setp(ax.get_xticklabels(), rotation=30, ha="right", rotation_mode="anchor")
+    ax.set_xlabel("")
+    ax.set_ylabel(ax.get_ylabel(), fontsize=6.5)
+    title = ax.get_title()
+    ax.set_title("")
+    ax.set_title(title, fontsize=7.5, fontstyle="italic", loc="right")
+    add_panel_label(ax, letter, x=-0.42, y=1.08)
     fig.tight_layout()
+    return fig
+
+
+def fig2_bcd_composite(res_mam, res_eom, merged, r_val, top_n_volcano=8, top_n_fc=10):
+    """Panels B, C and D as they are arranged in the published Figure 2.
+
+    D (fold change of the MetToOv contrast on x, of the malignant contrast on y) sits in
+    the middle; B, the malignant volcano, is turned on its side to the right of D and
+    shares D's y axis; C, the MetToOv volcano, hangs below D, flipped, and shares D's
+    x axis. The y axis of D/B runs from negative (top) to positive (bottom), as in the
+    paper. Drawn at final size (524 x 392 pt); the lower-right quarter is left empty
+    for the marker panels E-H.
+    """
+    W, H = 524 / 72, 392 / 72
+    fig = plt.figure(figsize=(W, H))
+    fig.patch.set_alpha(0)
+    axD = fig.add_axes([0.063, 0.538, 0.475, 0.398])
+    axB = fig.add_axes([0.561, 0.538, 0.395, 0.398], sharey=axD)
+    axC = fig.add_axes([0.063, 0.054, 0.475, 0.459], sharex=axD)
+    fs_lab, fs_tick, fs_leg, fs_gene = 7, 5.5, 5.5, 5.5
+
+    def mlog(df):
+        return -np.log10(df["pValue"].clip(lower=1e-300))
+
+    pt = dict(s=7, alpha=0.75, edgecolors="0.35", linewidths=0.2)
+
+    # --- D: fold change vs fold change ---------------------------------------------
+    order = ["n.s.", "Sig. Benign vs Malignant", "Sig. Benign vs MetToOv", "Sig. both"]
+    for cat in order:
+        m = merged["sig_cat"] == cat
+        axD.scatter(merged.loc[m, "FC_EOM"], merged.loc[m, "FC_MAM"], c=SCATTER_COLORS[cat],
+                    label=f"{cat} ({m.sum()})", zorder=2 if cat == "n.s." else 3, **pt)
+    xlo, xhi = merged["FC_EOM"].min(), merged["FC_EOM"].max()
+    ylo = min(merged["FC_MAM"].min(), res_mam["FoldChange"].min())
+    yhi = max(merged["FC_MAM"].max(), res_mam["FoldChange"].max())
+    padx, pady = 0.05 * (xhi - xlo), 0.05 * (yhi - ylo)
+    axD.set_xlim(xlo - padx, xhi + padx)
+    axD.set_ylim(yhi + pady, ylo - pady)             # inverted: negative at the top
+    lim = max(abs(xlo), abs(xhi), abs(ylo), abs(yhi)) * 1.1
+    axD.plot([-lim, lim], [-lim, lim], ls="--", color="grey", lw=0.5, alpha=0.6, zorder=1)
+    axD.axhline(0, lw=0.3, color="grey", alpha=0.4)
+    axD.axvline(0, lw=0.3, color="grey", alpha=0.4)
+    axD.xaxis.set_ticks_position("top"); axD.xaxis.set_label_position("top")
+    axD.spines["top"].set_visible(True); axD.spines["bottom"].set_visible(False)
+    axD.set_xlabel("FC (Benign vs MetToOv)", fontsize=fs_lab)
+    axD.set_ylabel("FC (Benign vs Malignant)", fontsize=fs_lab)
+    axD.tick_params(labelsize=fs_tick)
+    h, l = axD.get_legend_handles_labels()
+    h = [plt.Line2D([], [], ls="none")] + h
+    l = [f"r = {r_val:.3f}"] + l
+    axD.legend(h, l, fontsize=fs_leg, frameon=False, loc="lower left", markerscale=0.8,
+               handletextpad=0.2, borderaxespad=0.2, labelspacing=0.25)
+    top = merged.reindex(merged[["FC_MAM", "FC_EOM"]].abs().max(axis=1).nlargest(top_n_fc).index)
+    _label_points(axD, top, "FC_EOM", "FC_MAM", fontsize=fs_gene, lw=0.3)
+
+    # --- B: malignant volcano, on its side, sharing D's y ----------------------------
+    dB = res_mam.copy(); dB["-log10p"] = mlog(dB)
+    for sig, color in SIGNIFICANCE_COLORS.items():
+        m = dB["Significance"] == sig
+        axB.scatter(dB.loc[m, "-log10p"], dB.loc[m, "FoldChange"], c=color,
+                    label=f"{sig} (n={m.sum()})", **pt)
+    axB.axvline(-np.log10(0.05), ls="--", lw=0.5, color="grey", alpha=0.6)
+    axB.axhline(0, lw=0.3, color="grey", alpha=0.4)
+    axB.set_xlim(left=-0.5)
+    axB.xaxis.set_ticks_position("top"); axB.xaxis.set_label_position("top")
+    axB.spines["top"].set_visible(True); axB.spines["bottom"].set_visible(False)
+    axB.set_xlabel("-log10 p-value", fontsize=fs_lab)
+    axB.tick_params(labelsize=fs_tick, labelleft=False)
+    axB.yaxis.set_label_position("right")
+    axB.set_ylabel("Benign vs Malignant", fontsize=fs_lab + 1, rotation=-90, labelpad=10)
+    axB.legend(fontsize=fs_leg, frameon=False, loc="upper right", markerscale=0.8,
+               handletextpad=0.2, borderaxespad=0.2, labelspacing=0.25)
+    _label_points(axB, dB.nsmallest(top_n_volcano, "pValue"), "-log10p", "FoldChange", fs_gene)
+
+    # --- C: MetToOv volcano, flipped, sharing D's x ----------------------------------
+    dC = res_eom.copy(); dC["-log10p"] = mlog(dC)
+    for sig, color in SIGNIFICANCE_COLORS.items():
+        m = dC["Significance"] == sig
+        axC.scatter(dC.loc[m, "FoldChange"], dC.loc[m, "-log10p"], c=color,
+                    label=f"{sig} (n={m.sum()})", **pt)
+    axC.axhline(-np.log10(0.05), ls="--", lw=0.5, color="grey", alpha=0.6)
+    axC.axvline(0, lw=0.3, color="grey", alpha=0.4)
+    axC.set_ylim(dC["-log10p"].max() * 1.05, -0.5)   # inverted: 0 at the top
+    axC.xaxis.set_ticks_position("top")
+    axC.spines["top"].set_visible(True); axC.spines["bottom"].set_visible(False)
+    axC.tick_params(labelsize=fs_tick, labeltop=False, labelbottom=False)
+    axC.set_xlabel("Benign vs MetToOv", fontsize=fs_lab + 1)
+    axC.xaxis.set_label_position("bottom")
+    axC.set_ylabel("-log10 p-value", fontsize=fs_lab)
+    axC.legend(fontsize=fs_leg, frameon=False, loc="lower left", markerscale=0.8,
+               handletextpad=0.2, borderaxespad=0.2, labelspacing=0.25)
+    _label_points(axC, dC.nsmallest(top_n_volcano + 4, "pValue"), "FoldChange", "-log10p", fs_gene)
+
+    # letters where the published figure has them (figure coordinates, pt from top-left)
+    for letter, (x, y) in [("D", (0, 0)), ("B", (290, 0)), ("C", (0, 192))]:
+        fig.text(x / 524, 1 - y / 392, letter, fontsize=9, fontweight="bold",
+                 va="top", ha="left", gid="panel_label")
     return fig
 
 
@@ -286,7 +388,7 @@ def fig3_roc(methods, ca125_data, cohorts, letter="B", discovery_cv=None):
     from sklearn.metrics import roc_auc_score, roc_curve
     from utils.paper_utils import METHOD_COLORS
 
-    fig, ax = plt.subplots(figsize=(3.3, 3.3))
+    fig, ax = plt.subplots(figsize=(3.45, 3.35))      # published size (254 x 247 pt)
     ax.plot([0, 1], [0, 1], "k--", lw=0.6, alpha=0.4)
     mean_fpr = np.linspace(0, 1, 100)
 
@@ -305,8 +407,11 @@ def fig3_roc(methods, ca125_data, cohorts, letter="B", discovery_cv=None):
         mean_tpr = np.mean(tprs, axis=0)
         mean_tpr[-1] = 1.0
         auc = mi.get("re", {}).get("auc") or np.mean([m["AUC"] for m in mi["metrics"]])
+        import config
+        name = {"Seq.": "Sequential", config.PRIMARY_SHORT: config.PRIMARY_NAME}.get(
+            mi["short"], mi["short"])
         ax.plot(mean_fpr, mean_tpr, color=mi["color"], lw=1.8, ls=mi["ls"],
-                label=f"{mi['short']} ({auc:.3f})")
+                label=f"{name} ({auc:.3f})")
         if key in ("Clinical", "Oracle"):
             sd = np.std(tprs, axis=0)
             ax.fill_between(mean_fpr, np.maximum(mean_tpr - sd, 0),
@@ -322,42 +427,46 @@ def fig3_roc(methods, ca125_data, cohorts, letter="B", discovery_cv=None):
 
     if discovery_cv is not None and len(discovery_cv):
         from utils.paper_utils import delong_auc_var, random_effects_auc
-        cv = discovery_cv[discovery_cv["mode"] == "oracle"]
+        import config
+        cv = discovery_cv[discovery_cv["mode"] == config.PRIMARY_MODE]
         if len(cv):
             fpr, tpr, _ = roc_curve(cv["y_mal"].values, cv["p_mal"].values)
             a, v = zip(*(delong_auc_var(g["y_mal"].values, g["p_mal"].values)
                          for _, g in cv.groupby("fold")))
             re = random_effects_auc(list(a), list(v))
             ax.plot(fpr, tpr, color="#666666", lw=1.6, ls=(0, (4, 1.6)),
-                    label=f"Discovery 5-fold CV ({re['auc']:.3f})")
+                    label=f"Discovery 5-fold\ncross-validation ({re['auc']:.3f})")
 
     ax.set_xlim(-0.02, 1.02); ax.set_ylim(-0.02, 1.02); ax.set_aspect("equal")
     ax.set_xlabel("False positive rate"); ax.set_ylabel("True positive rate")
-    ax.set_title("ROC curves (mean across cohorts)", fontsize=9)
-    ax.legend(loc="lower right", fontsize=6.5, frameon=True, framealpha=0.9)
+    ax.legend(loc="lower right", fontsize=7, frameon=False, handlelength=1.8)
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
 
 
-def fig3_forest(forest_rows, letter="C"):
-    """Panel C — AUC with 95% CI: bootstrap per cohort, random-effects for the summaries."""
-    fig, ax = plt.subplots(figsize=(3.5, 4.4))
+def fig3_forest(forest_rows, letter="C", notes=None):
+    """Panel C — AUC with 95% CI: bootstrap per cohort, random-effects for the summaries.
+
+    `notes` ({row label: text}, e.g. the I^2 of a summary row) is printed after the AUC.
+    """
+    notes = notes or {}
+    fig, ax = plt.subplots(figsize=(3.8, 3.43))       # published size (274 x 247 pt)
     y_pos = np.arange(len(forest_rows))[::-1]
     for i, (label, auc, lo, hi, n, color, marker) in enumerate(forest_rows):
         y = y_pos[i]
         ax.plot(auc, y, marker=marker, color=color, markersize=6 if marker == "D" else 5,
                 zorder=3)
         ax.hlines(y, lo, hi, colors=color, linewidth=1.2, zorder=2)
-        ax.text(hi + 0.008, y, f"{auc:.3f}", va="center", fontsize=6, color="#333333")
+        note = f"  {notes[label]}" if label in notes else ""
+        ax.text(hi + 0.008, y, f"{auc:.3f}{note}", va="center", fontsize=6.5, color="#333333")
     ax.axvline(0.5, ls=":", lw=0.6, color="grey", alpha=0.5)
     ax.set_yticks(y_pos)
-    ax.set_yticklabels([r[0] for r in forest_rows], fontsize=6.5)
+    ax.set_yticklabels([r[0] for r in forest_rows], fontsize=7)
     ax.set_ylim(y_pos.min() - 0.7, y_pos.max() + 0.7)
     ax.tick_params(axis="y", length=0, pad=2)
     ax.set_xlabel("AUC-ROC")
     ax.set_xlim(0.40, 1.08)
-    ax.set_title("AUC with 95% CI - cohorts bootstrap, summary random-effects", fontsize=9)
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
@@ -366,7 +475,7 @@ def fig3_forest(forest_rows, letter="C"):
 def fig3_prob_dist(prob_mal, prob_ben, letter="D"):
     """Panel D — predicted-probability distributions by true class."""
     col_mal, col_ben = _pooled_colors()
-    fig, ax = plt.subplots(figsize=(3.4, 2.9))
+    fig, ax = plt.subplots(figsize=(3.5, 3.1))        # published size (255 x 226 pt)
     bins = np.linspace(0, 1, 25)
     ax.hist(prob_mal, bins=bins, density=True, alpha=0.55, color=col_mal,
             edgecolor="white", linewidth=0.3, label="Malignant")
@@ -375,9 +484,8 @@ def fig3_prob_dist(prob_mal, prob_ben, letter="D"):
     ax.axvline(0.5, color="black", ls="--", lw=0.8, label="Threshold (0.5)")
     ax.set_xlabel("Predicted probability (malignant)")
     ax.set_ylabel("Density")
-    ax.set_title("Prediction distributions", fontsize=9)
     ax.set_xlim(0, 1)
-    ax.legend(fontsize=6, frameon=True, loc="upper center")
+    ax.legend(fontsize=7, frameon=False, loc="upper left")
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
@@ -386,14 +494,13 @@ def fig3_prob_dist(prob_mal, prob_ben, letter="D"):
 def fig3_feature_count(e_summary, letter="E"):
     """Panel E — how many proteins the classifier used per validation sample."""
     feats = e_summary["feats_per_sample"]
-    fig, ax = plt.subplots(figsize=(2.4, 2.4))
+    fig, ax = plt.subplots(figsize=(1.85, 3.1))       # published size (133 x 226 pt)
     ax.hist(feats, bins=18, color="#0072B2", alpha=0.8, edgecolor="white", linewidth=0.3)
     med = int(np.median(feats))
     ax.axvline(med, color="black", ls="--", lw=0.9)
     ax.set_xlabel("Proteins used / sample", fontsize=7.5)
     ax.set_ylabel("Samples", fontsize=7.5)
-    ax.set_title(f"Per-sample features (median {med})", fontsize=7.5)
-    ax.tick_params(labelsize=6)
+    ax.tick_params(labelsize=6.5)
     ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
     add_panel_label(ax, letter)
     fig.tight_layout()
@@ -409,7 +516,7 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
     from matplotlib.lines import Line2D
 
     col_mal, col_ben = _pooled_colors()
-    fig, ax = plt.subplots(figsize=(3.2, 2.4))
+    fig, ax = plt.subplots(figsize=(1.95, 3.1))       # published size (140 x 226 pt)
     if len(panel_e):
         uc = panel_e["usage_pct"].values
         mc = panel_e["mean_coef"].values
@@ -426,16 +533,15 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
                         arrowprops=dict(arrowstyle="-", color="#999999", lw=0.4))
         ax.set_xlabel("Feature usage (%)", fontsize=7.5)
         ax.set_ylabel("Mean per-sample coefficient", fontsize=7.5)
-        ax.set_title(f"Usage vs coefficient ({e_summary['n_excluded']} not measurable, excl.)",
-                     fontsize=7.5)
-        ax.tick_params(labelsize=6)
+        ax.tick_params(labelsize=6.5)
         ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
         ax.legend(handles=[
             Line2D([0], [0], marker="o", color="w", markerfacecolor=col_mal,
                    markersize=5, label="Malignant-assoc."),
             Line2D([0], [0], marker="o", color="w", markerfacecolor=col_ben,
                    markersize=5, label="Benign-assoc.")],
-            fontsize=5, loc="upper left", frameon=True, framealpha=0.9)
+            fontsize=6, loc="lower left", bbox_to_anchor=(0.2, 1.0), frameon=False,
+            handletextpad=0.2, borderaxespad=0.1, labelspacing=0.2)
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
@@ -448,7 +554,7 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
 def fig4_roc(mm_o, colors, letter="A", verbose=True):
     """Panel A — ROC on the O-RADS-available subset: proteomics, +O-RADS, O-RADS only."""
     from sklearn.metrics import roc_auc_score, roc_curve
-    fig, ax = plt.subplots(figsize=(3.1, 3.1))
+    fig, ax = plt.subplots(figsize=(2.68, 2.79))      # published size (193 x 201 pt)
     ax.plot([0, 1], [0, 1], "k--", lw=0.6, alpha=0.4)
     for label, s_col, color in [("Proteomics", "p_mal_prot_only", colors["prot"]),
                                 ("Proteomics + ORADS", "p_mal_prot_plus_orads", colors["orads"]),
@@ -463,15 +569,15 @@ def fig4_roc(mm_o, colors, letter="A", verbose=True):
             print(f"  {label:20s} n={len(d)} AUC={a:.3f}")
     ax.set_xlim(-0.02, 1.02); ax.set_ylim(-0.02, 1.02); ax.set_aspect("equal")
     ax.set_xlabel("False positive rate"); ax.set_ylabel("True positive rate")
-    ax.set_title(f"ORADS-available subset (n={len(mm_o)})", fontsize=9)
-    ax.legend(loc="lower right", fontsize=6, frameon=True, framealpha=0.9)
+    ax.set_title(f"O-RADS subset (n={len(mm_o)})", fontsize=8.5)
+    ax.legend(loc="lower right", fontsize=6.5, frameon=False, handlelength=1.5)
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
 
 
 def fig4_shift(df, col_left, col_right, lab_left, lab_right, letter, title,
-               figsize=(3.9, 2.9), verbose=True):
+               figsize=(2.14, 2.79), verbose=True):
     """Panel B — per-sample score shift between two models.
 
     Slope lines in the middle, mirrored histograms of the same two score distributions on
@@ -500,7 +606,7 @@ def fig4_shift(df, col_left, col_right, lab_left, lab_right, letter, title,
     a_sl.set_xticks([0, 1])
     a_sl.set_xticklabels([lab_left, lab_right], fontsize=7)
     a_sl.set_xlim(-0.1, 1.1)
-    a_sl.set_title(f"{title} (n={len(d)})", fontsize=9, pad=16)
+    # (the panel title of the notebook version is dropped in the published layout)
     a_sl.tick_params(left=False, labelleft=False)
 
     bins = np.linspace(0, 1, 21)
@@ -569,7 +675,7 @@ def fig4_shift(df, col_left, col_right, lab_left, lab_right, letter, title,
 def fig4_matched_bars(bar_data, colors, letter="E"):
     """Panel E — proteomics against each comparator on their matched 1:1 subsets."""
     from matplotlib.patches import Patch
-    fig, ax = plt.subplots(figsize=(6.2, 2.6))
+    fig, ax = plt.subplots(figsize=(2.29, 1.88))      # published size (165 x 135 pt)
     x = np.arange(len(bar_data))
     w = 0.38
     for k, bd in enumerate(bar_data):
@@ -577,20 +683,23 @@ def fig4_matched_bars(bar_data, colors, letter="E"):
         ax.plot([x[k] - w / 2] * 2, [bd["ap_lo"], bd["ap_hi"]], color="#333", lw=0.8)
         ax.bar(x[k] + w / 2, bd["am"], w, color=bd["color"], edgecolor="white", lw=0.5)
         ax.plot([x[k] + w / 2] * 2, [bd["am_lo"], bd["am_hi"]], color="#333", lw=0.8)
-        ax.text(x[k] - w / 2, bd["ap"] + 0.015, f"{bd['ap']:.2f}", ha="center",
-                va="bottom", fontsize=5)
-        ax.text(x[k] + w / 2, bd["am"] + 0.015, f"{bd['am']:.2f}", ha="center",
-                va="bottom", fontsize=5)
+        for xx, v, top in ((x[k] - w / 2, bd["ap"], bd["ap_hi"]),
+                           (x[k] + w / 2, bd["am"], bd["am_hi"])):
+            ax.text(xx, max(v, top) + 0.03, f"{v:.2f}", ha="center", va="bottom",
+                    fontsize=5.5, rotation=90)
+        ax.text(x[k] + w / 2, 0.04, f"n={bd['n']}", ha="center", va="bottom",
+                fontsize=5.5, rotation=90, color="white")
     ax.axhline(0.5, ls=":", lw=0.6, color="grey", alpha=0.6)
     ax.set_xticks(x)
-    ax.set_xticklabels([f"{bd['name']}\n(n={bd['n']})" for bd in bar_data], fontsize=6)
-    ax.set_ylabel("AUC-ROC (matched subset)")
-    ax.set_ylim(0, 1.08)
-    ax.set_title("Proteomics vs comparator, matched 1:1", fontsize=9, pad=16)
+    ax.set_xticklabels([bd['name'] for bd in bar_data], fontsize=6, rotation=40,
+                       ha="right", rotation_mode="anchor")
+    ax.set_ylabel("AUC-ROC (matched subset)", fontsize=6.5)
+    ax.tick_params(labelsize=6)
+    ax.set_ylim(0, 1.0)
     ax.legend(handles=[Patch(facecolor=colors["prot"], label="ADAPT-MS proteomics"),
                        Patch(facecolor="#999999", label="Comparator method")],
-              fontsize=5.8, frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.02),
-              ncol=2, handlelength=1.2, columnspacing=1.0)
+              fontsize=6, frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.22),
+              ncol=2, handlelength=0.8, columnspacing=0.8, handletextpad=0.3)
     add_panel_label(ax, letter, x=-0.055)
     fig.tight_layout()
     return fig
@@ -602,7 +711,7 @@ _ORADS_Y = {1: 0.05, 2: 0.18, 3: 0.36, 4: 0.64, 5: 0.86}
 _ORADS_BAND = 0.05        # half-height of each category's spread
 
 
-def fig4_clinical_shift(clin, letter="C", figsize=(4.2, 3.0), verbose=True):
+def fig4_clinical_shift(clin, letter="C", figsize=(2.54, 2.79), verbose=True):
     """Panel C -- clinical O-RADS rule against the combined model, in the style of B.
 
     Left: each patient at her O-RADS category; the dashed line between 3 and 4 is the
@@ -660,8 +769,7 @@ def fig4_clinical_shift(clin, letter="C", figsize=(4.2, 3.0), verbose=True):
          f"{c_['benign_referred']}/{nb} ben"], fontsize=6)
     a_sl.set_xlim(-0.1, 1.1)
     a_sl.set_yticks([])
-    a_sl.set_title(f"Clinical O-RADS rule vs combined model (n={len(d)})",
-                   fontsize=9, pad=16)
+    # (no panel title in the published layout)
 
     # left: counts per O-RADS category, mirrored
     cats = sorted(d["orads_int"].unique())
@@ -733,7 +841,7 @@ def fig4_clinical_shift(clin, letter="C", figsize=(4.2, 3.0), verbose=True):
     return fig
 
 
-def fig4_matched_specificity(clin, colors, letter="D", figsize=(2.7, 2.9)):
+def fig4_matched_specificity(clin, colors, letter="D", figsize=(2.3, 1.3)):
     """Panel D -- specificity of each method at the sensitivity of the O-RADS >= 4 rule.
 
     Bars: specificity with the threshold chosen on the scored samples; whiskers: bootstrap
@@ -764,8 +872,7 @@ def fig4_matched_specificity(clin, colors, letter="D", figsize=(2.7, 2.9)):
     ax.set_xticklabels([o[1] for o in order], fontsize=6.5)
     ax.set_ylim(0, 1.08)
     ax.set_ylabel("Specificity")
-    ax.set_title(f"At O-RADS ≥{ORADS_REFER_FROM} sensitivity "
-                 f"({clin['target']:.3f})", fontsize=9, pad=16)
+    # (no panel title in the published layout; the target sensitivity is in the legend)
     ax.legend(handles=[Line2D([0], [0], color="#333", lw=0.8,
                               label="95% CI (bootstrap)"),
                        Line2D([0], [0], marker="D", ls="", mfc="white", mec="#333",
@@ -821,7 +928,7 @@ def fig4_epi_composition(m, cohorts, letter="A"):
 def fig4_epi_roc(epi_or, roc_specs, letter="F"):
     """ROC of proteomics / proteomics+O-RADS / O-RADS on the epithelial O-RADS subset."""
     from sklearn.metrics import roc_auc_score, roc_curve
-    fig, ax = plt.subplots(figsize=(4.2, 3.6))
+    fig, ax = plt.subplots(figsize=(2.67, 3.0))       # published size (192 x 217 pt)
     ax.plot([0, 1], [0, 1], "k--", lw=0.6, alpha=0.4)
     for label, col, color in roc_specs:
         d = epi_or[["y_mal", col]].dropna()
@@ -830,9 +937,8 @@ def fig4_epi_roc(epi_or, roc_specs, letter="F"):
                 label=f"{label} ({roc_auc_score(d['y_mal'], d[col]):.3f})")
     ax.set_xlim(-0.02, 1.02); ax.set_ylim(-0.02, 1.02); ax.set_aspect("equal")
     ax.set_xlabel("False positive rate"); ax.set_ylabel("True positive rate")
-    ax.set_title(f'Epithelial + O-RADS (n={len(epi_or)}, '
-                 f'{int((epi_or["y_mal"] == 1).sum())} epithelial)', fontsize=9, pad=10)
-    ax.legend(loc="lower right", fontsize=6, frameon=True, framealpha=0.9)
+    ax.set_title(f'Epithelial + O-RADS (n={len(epi_or)})', fontsize=8.5, pad=6)
+    ax.legend(loc="lower right", fontsize=6.5, frameon=False, handlelength=1.5)
     add_panel_label(ax, letter)
     fig.tight_layout()
     return fig
@@ -852,7 +958,7 @@ def _wrap_label(name, width=13):
 def fig4_epi_delta(summary, letter="G"):
     """Per-method AUC gain from restricting the malignant set to epithelial lineage."""
     order = summary.sort_values("delta")
-    fig, ax = plt.subplots(figsize=(4.6, 3.6))
+    fig, ax = plt.subplots(figsize=(2.39, 3.0))       # published size (172 x 217 pt)
     y = np.arange(len(order))
     ax.barh(y, order["delta"], color=list(order["color"]), edgecolor="white", lw=0.5,
             height=0.6)
