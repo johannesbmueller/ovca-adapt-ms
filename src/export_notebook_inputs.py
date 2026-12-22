@@ -51,6 +51,7 @@ METHODS = [
     ('Basic', 'ADAPT_MS_EN_Basic_results.pkl', True),
     ('Sequential_predicted', 'ADAPT_MS_EN_Sequential_predicted_results.pkl', False),
     ('Sequential_clinical', 'ADAPT_MS_EN_Sequential_clinical_results.pkl', False),
+    ('Recalibrated', 'ADAPT_MS_EN_Recalibrated_results.pkl', False),   # site recalibration (OVCA_SET=recal)
 ]
 
 TOPN_GRID = [5, 20, 50, 75, 100, 125, 150, 200]
