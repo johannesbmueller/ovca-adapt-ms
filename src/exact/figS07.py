@@ -1,25 +1,30 @@
-"""Supplementary Figure S7, drawn at final size to match the curated Illustrator file.
+"""Supplementary Figure S7 at final size: the ADAPT-MS classifier against the feature count.
 
-Replica of `manuscript/supplement/Supplementary_Figure_S07.ai` (artboard = page 1,
-493 x 762 pt). The technical-QC sibling of S6 (`src/exact/figS06.py`): ten scatter panels
-(malignant left, benign right) of P(malignant) against protein IDs and four contamination
-indices. Every axes rectangle, tick, label position, font size, marker size/alpha, shading
-and reference line was measured from the .ai with `utils.aispec`. Only data-derived
-content (points, LOWESS curves, x-range/ticks, rho/p/n) comes from the current caches.
+Single-classifier layout (2026-12-20; the Sequential columns were dropped). Not a replica of
+an .ai: the geometry below is the starting point for the curated Illustrator file. The
+stand-alone panels (`src/figS07_feature_count.py`) and notebook 06 call `load`, `_metric` and
+`_roc` from here, so they draw exactly what the page shows.
 
-x-limits: in the .ai every LOWESS curve spans exactly 5 % in from both spine ends, i.e.
-the x-range is the data range with matplotlib's default 5 % margin (log space for the
-contamination indices). That rule is kept, so the axis follows the new data.
+  Row 1  A  AUC against top-N: validation cohorts, validation mean, discovery 5-fold CV
+            (pooled out-of-fold, band = +/- 1 SD across folds)
+         B  the same restricted to epithelial ovarian carcinoma against benign masses
+            (same classifier and predictions; Val1-Val4, ValRP has no histology) -- added
+            2026-12-22
+  Row 2  C  pooled ROC per top-N, discovery 5-fold CV (out-of-fold)
+         D  pooled ROC per top-N, five validation cohorts
+         E  pooled ROC per top-N, epithelial carcinoma vs benign, Val1-Val4
+  Row 3  F-I  sensitivity, specificity, PPV and NPV at threshold 0.5, same curves as A
+  Shared legend under row 3.
 
-Data: same as `src/figS07_techqc_vs_prediction.py` (nbutils.figS7_inputs).
+Data: `config.CACHES/ADAPT_MS_V2_topn{n}_basic_results.pkl` (model_01) and
+`config.CACHES/discovery_cv_topn_{summary,predictions}.tsv` (stats_discovery_cv_topn.py).
 
-Writes config.MANUSCRIPT/figures_updated/Supplementary_Figure_S07.{pdf,png}
+Writes config.FIGURES_OUT/Supplementary_Figure_S07.{pdf,png}
 
-Run:  PYTHONIOENCODING=utf-8 python src/exact/figS07.py
+Run:  OVCA_SET=recal PYTHONIOENCODING=utf-8 python src/exact/figS07.py
 """
-import contextlib
-import io
 import os
+import pickle
 import sys
 import warnings
 
@@ -27,238 +32,250 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 import config  # noqa: E402
 
 import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-from matplotlib.patches import Rectangle  # noqa: E402
-from matplotlib.ticker import LogLocator, NullFormatter  # noqa: E402
-from matplotlib.textpath import TextPath  # noqa: E402
-from matplotlib.font_manager import FontProperties  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.ticker import NullFormatter, NullLocator  # noqa: E402
+from sklearn.metrics import roc_auc_score, roc_curve  # noqa: E402
 
 from utils import exactfig as xf  # noqa: E402
 from utils import nbutils  # noqa: E402
 
 warnings.filterwarnings('ignore')
 
-# ---------------------------------------------------------------------------
-# Measured from the .ai (points, top-left origin)
-# ---------------------------------------------------------------------------
-AI = config.SUPPLEMENT / 'Supplementary_Figure_S07.ai'
-AI_PAGE = 1
-W, H = 493.208, 762.330
-
-BLACK = '#000000'
-DASH_C = '#231f20'
+W, H = 500.0, 500.0
+COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
+TOPN_GRID = [5, 20, 50, 75, 100, 125, 150, 200]
+COL = {'Val1': '#0072b2', 'Val2': '#56b4e9', 'Val3': '#009e73', 'Val4': '#e69f00',
+       'ValRP': '#cc79a7'}
+INK, DISC = '#000000', '#7f7f7f'
 EDGE_C = '#231f20'
-SHADE_C, SHADE_A = '#bcbec0', 0.27
-COL = {'Malignant': '#d55e00', 'Benign': '#009e73'}
-SPINE_LW, TICK_LEN = 0.8, 2.2
-MINOR_LW, MINOR_LEN = 0.6, 1.5
-FS_TICK, FS_LAB, FS_ANN, FS_LET, FS_EXP = 7.0, 9.0, 7.0, 9.0, 3.66
-SCAT_D, SCAT_A, EDGE_W = 2.7, 0.55, 0.25
-LOWESS_LW = 1.7
-DASH = (2.96, 1.28)
+LINE_LW, LINE_A, MEAN_LW, DISC_LW = 1.1, 0.85, 1.6, 1.4
+MARK = 3.0
+FS, FS_SMALL, FS_LET = 7.0, 6.0, 9.0
+XLIM = (5 / 40 ** 0.05, 200 * 40 ** 0.05)
 
-COL_X = {'L': (31.25, 235.82), 'R': (280.82, 485.38)}
-ROW_Y = [(18.69, 132.64), (168.06, 282.00), (319.42, 433.37),
-         (470.78, 584.73), (622.15, 736.09)]
-KEYS = 'ABCDEFGHIJ'
-
-
-def _rect(key):
-    i = KEYS.index(key)
-    x0, x1 = COL_X['L' if i % 2 == 0 else 'R']
-    y0, y1 = ROW_Y[i // 2]
-    return (x0, y0, x1, y1)
+# spine boxes (x0, y0, x1, y1) in page points, top-left origin
+RECT = {'A': (40, 26, 215, 156), 'B': (285, 26, 460, 156),
+        'C': (40, 200, 160, 320), 'D': (205, 200, 325, 320), 'E': (370, 200, 490, 320),
+        'F': (40, 364, 120, 444), 'G': (158, 364, 238, 444), 'H': (276, 364, 356, 444),
+        'I': (394, 364, 474, 444)}
+METRIC = {'A': ('AUC', 'AUC'), 'B': ('AUC', 'AUC, epithelial carcinoma vs benign'),
+          'F': ('Sens', 'Sensitivity'), 'G': ('Spec', 'Specificity'),
+          'H': ('PPV', 'PPV'), 'I': ('NPV', 'NPV')}
+EPI_COH = ['Val1', 'Val2', 'Val3', 'Val4']
+TREATED = ['Surgery - interval', 'NACT - On chemotherapy', 'Adjuvant chemotherapy',
+           'Surveillance - Recurrence', 'Recurrence - on chemotherapy']
 
 
-RECT = {k: _rect(k) for k in KEYS}
-# Grey "correct side of 0.5" shading: hand-placed rectangles in the .ai
-SHADE = {
-    'A': (30.84, 18.02, 232.97, 75.80), 'B': (280.71, 75.67, 482.84, 132.63),
-    'C': (31.49, 166.85, 233.62, 224.64), 'D': (280.71, 224.96, 482.84, 281.93),
-    'E': (31.36, 318.60, 233.49, 376.39), 'F': (280.79, 376.43, 482.91, 433.39),
-    'G': (31.44, 469.97, 233.57, 527.75), 'H': (280.82, 527.67, 482.95, 584.63),
-    'I': (31.41, 621.34, 233.54, 679.12), 'J': (281.09, 679.17, 483.22, 736.14),
-}
-# Offsets relative to the spine box
-TITLE_DY = -4.47           # title baseline above the top of the spine box
-LET_DY = -9.67             # letter baseline above the top of the spine box
-LET_X = {'L': 4.707, 'R': 254.271}
-YLAB_X = {'L': 13.9, 'R': 263.5}       # rotated y-label baseline x
-XLAB_DY = {False: 16.96, True: 19.70}  # x-label baseline below the bottom spine (lin/log)
-XTL_DY = {False: 8.56, True: 10.80}    # x tick-label baseline below the bottom spine
-XLAB_DX = {False: -1.0, True: 0.0}     # x-label offset from the axes centre (lin/log)
-LIN_TL_DX = 0.5                        # linear tick label shift per digit beyond two
-LOG_TL_DX = -0.2                       # '10^e' group shift from centred on the tick
-EXP_DX, EXP_DY = 5.9, -3.6             # superscript offset from the '10' origin
-YTL_PAD = 1.15                         # y tick label right edge 1.15 pt from tick end
-# rho / p / n block: left x and the three baselines (hand-placed in the .ai)
-STAT_XY = {
-    'A': (202.3, (112.4, 120.4, 128.4)), 'B': (448.8, (24.5, 31.1, 37.6)),
-    'C': (37.1, (262.1, 269.2, 276.4)), 'D': (434.2, (180.4, 188.0, 195.5)),
-    'E': (209.4, (414.3, 421.8, 429.2)), 'F': (285.7, (340.7, 347.5, 354.3)),
-    'G': (34.4, (566.3, 573.7, 581.1)), 'H': (451.8, (484.5, 491.7, 498.9)),
-    'I': (207.2, (701.5, 708.4, 715.4)), 'J': (447.3, (631.6, 639.3, 646.9)),
-}
-
-_FP = FontProperties(family='Arial')
+def _is_epi_carcinoma(r):
+    """Epithelial carcinoma as in the case-mix figure (src/fig05_case_mix.py, strata
+    'epi I-II' + 'epi III-IV'): not borderline, metastasis or non-epithelial; treated cases
+    count as epithelial there, as they do here."""
+    sub = str(r['Sample subcategory'])
+    if any(str(r.get(c, '')) == 'Checked' for c in r.index if any(t in c for t in TREATED)):
+        return True
+    return not (sub.startswith('Borderline') or 'metastasis' in sub or 'non-epithelial' in sub)
 
 
-def _w(s, size):
-    """Advance width of a string in Arial at `size` pt."""
-    return TextPath((0, 0), s, size=size, prop=_FP).get_extents().width
-
-
-def _side(key):
-    return 'L' if KEYS.index(key) % 2 == 0 else 'R'
-
-
-# ---------------------------------------------------------------------------
-# Shared drawing helpers
-# ---------------------------------------------------------------------------
-def _style_axes(ax):
-    for s in ('top', 'right'):
-        ax.spines[s].set_visible(False)
-    for s in ('left', 'bottom'):
-        ax.spines[s].set_linewidth(SPINE_LW)
-        ax.spines[s].set_color(BLACK)
-    ax.tick_params(axis='both', which='major', length=TICK_LEN, width=SPINE_LW,
-                   color=BLACK, labelcolor=BLACK, labelsize=FS_TICK, direction='out')
-    ax.tick_params(axis='both', which='minor', length=MINOR_LEN, width=MINOR_LW,
-                   color=BLACK, direction='out')
-    ax.tick_params(axis='y', pad=YTL_PAD)
-    ax.tick_params(axis='x', labelbottom=False)
-    ax.patch.set_alpha(0)
-
-
-def _shade(ax, page, key):
-    x0, y0, x1, y1 = SHADE[key]
-    ax.add_patch(Rectangle((x0 / page.w, 1 - y1 / page.h), (x1 - x0) / page.w,
-                           (y1 - y0) / page.h, transform=page.fig.transFigure,
-                           facecolor=SHADE_C, alpha=SHADE_A, edgecolor='none', zorder=0,
-                           clip_on=False))
-
-
-def _page_x(ax, page, xv):
-    """Data x -> page x (pt from left)."""
-    return ax.transData.transform((xv, 0))[0] / page.fig.dpi * 72
-
-
-def _xtick_labels(ax, page, key, log_x):
-    x0, _, x1, y1 = RECT[key]
-    lo, hi = ax.get_xlim()
-    yb = y1 + XTL_DY[log_x]
-    for t in ax.get_xticks():
-        if not (min(lo, hi) - 1e-12 <= t <= max(lo, hi) + 1e-12):
-            continue
-        px = _page_x(ax, page, t)
-        if not log_x:
-            lab = f'{t:g}'
-            # the .ai labels sit 0.5 pt right of the tick per digit beyond two
-            page.text(px + LIN_TL_DX * (len(lab) - 2), yb, lab, size=FS_TICK, ha='center',
-                      color=BLACK)
-            continue
-        e = int(round(np.log10(t)))
-        es = str(e).replace('-', '−')
-        wtot = EXP_DX + _w(es, FS_EXP)
-        left = px - wtot / 2 + LOG_TL_DX
-        page.text(left, yb, '10', size=FS_TICK, color=BLACK)
-        page.text(left + EXP_DX, yb + EXP_DY, es, size=FS_EXP, color=BLACK)
-
-
-def _labels(page, key, title, xlabel, log_x):
-    x0, y0, x1, y1 = RECT[key]
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    page.text(cx, y0 + TITLE_DY, title, size=FS_LAB, ha='center', color=BLACK)
-    page.text(cx + XLAB_DX[log_x], y1 + XLAB_DY[log_x], xlabel, size=FS_LAB, ha='center', color=BLACK)
-    page.text(YLAB_X[_side(key)], cy, 'Predicted P(malignant)', size=FS_LAB, ha='center',
-              va='baseline', rotation=90, rotation_mode='anchor', color=BLACK)
-    page.text(LET_X[_side(key)], y0 + LET_DY, key, size=FS_LET, weight='bold', color=BLACK)
-
-
-# ---------------------------------------------------------------------------
-# Panels
-# ---------------------------------------------------------------------------
-def _scatter_panel(ax, page, key, d, xcol, xlabel, short, cname, scale, log_x):
-    from scipy import stats as st
-    from statsmodels.nonparametric.smoothers_lowess import lowess
-
-    d = d[[xcol, 'p_mal']].apply(pd.to_numeric, errors='coerce').dropna()
-    if log_x:
-        d = d[d[xcol] > 0]
-    x, y = d[xcol].values * scale, d['p_mal'].values
-    _style_axes(ax)
-    _shade(ax, page, key)
-    if log_x:
-        ax.set_xscale('log')
-    ax.scatter(x, y, s=SCAT_D ** 2, facecolor=COL[cname], edgecolor=EDGE_C,
-               linewidths=EDGE_W, alpha=SCAT_A, zorder=2)
-    if len(d) > 15:
-        lo = lowess(y, x, frac=0.7, return_sorted=True)
-        ax.plot(lo[:, 0], lo[:, 1], color=BLACK, lw=LOWESS_LW, zorder=3,
-                solid_capstyle='projecting')
-    ax.axhline(0.5, ls=(0, DASH), lw=1.0, color=DASH_C, zorder=1.5)
-
-    # x-range = data range + 5 % margin (as in the .ai), in log space for log axes
-    if log_x:
-        a, b = np.log10(x.min()), np.log10(x.max())
-        pad = 0.05 * (b - a)
-        ax.set_xlim(10 ** (a - pad), 10 ** (b + pad))
-        ax.xaxis.set_major_locator(LogLocator(base=10))
-        ax.xaxis.set_minor_locator(LogLocator(base=10, subs=np.arange(2, 10)))
-        ax.xaxis.set_minor_formatter(NullFormatter())
-    else:
-        pad = 0.05 * (x.max() - x.min())
-        ax.set_xlim(x.min() - pad, x.max() + pad)
-        ax.minorticks_off()
-    ax.set_ylim(-0.03, 1.03)
-    ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
-    ax.set_yticklabels([f'{v:.1f}' for v in np.arange(0, 1.01, 0.2)])
-    ax.tick_params(axis='y', which='minor', length=0)
-    _xtick_labels(ax, page, key, log_x)
-
-    rho, p = st.spearmanr(d[xcol], d['p_mal'])
-    sx, (b1, b2, b3) = STAT_XY[key]
-    for yb, s in ((b1, f'ρ = {rho:.3f}'), (b2, f'p = {p:.2g}'), (b3, f'n = {len(d)}')):
-        page.text(sx, yb, s, size=FS_ANN, color=BLACK)
-    _labels(page, key, f'{cname} samples  |  {short}', xlabel, log_x)
-
-
-def _make_panel(key, xi, cname):
-    def panel(ax, data, page):
-        col, xlab, scale, short = data['xvars'][xi]
-        D = data['D']
-        _scatter_panel(ax, page, key, D[D['class'] == cname], col, xlab, short, cname,
-                       scale, log_x=(col != 'n_ids'))
-    panel.__name__ = f'panel_{key}'
-    panel.__doc__ = f'{cname} samples, x variable #{xi}'
-    return panel
-
-
-panel_A = _make_panel('A', 0, 'Malignant')
-panel_B = _make_panel('B', 0, 'Benign')
-panel_C = _make_panel('C', 1, 'Malignant')
-panel_D = _make_panel('D', 1, 'Benign')
-panel_E = _make_panel('E', 2, 'Malignant')
-panel_F = _make_panel('F', 2, 'Benign')
-panel_G = _make_panel('G', 3, 'Malignant')
-panel_H = _make_panel('H', 3, 'Benign')
-panel_I = _make_panel('I', 4, 'Malignant')
-panel_J = _make_panel('J', 4, 'Benign')
-
-PANELS = dict(A=panel_A, B=panel_B, C=panel_C, D=panel_D, E=panel_E,
-              F=panel_F, G=panel_G, H=panel_H, I=panel_I, J=panel_J)
+def load_epithelial(pooled_by_n):
+    """Epithelial-carcinoma-vs-benign AUC per top-N: discovery CV (pooled out-of-fold and
+    fold mean/SD) and Val1-Val4 (per cohort, mean, pooled ROC)."""
+    import pandas as pd
+    from utils.paper_utils import load_discovery_data, load_validation_metadata
+    _, meta, _ = load_discovery_data()
+    pr = pd.read_csv(config.CACHES / 'discovery_cv_topn_predictions.tsv', sep='\t')
+    sub = meta['Sample subcategory'].reindex(pr['sample']).astype(str).values
+    keep = (pr.y_mal.values == 0) | (sub == 'Malignant- ovarian epithelial')
+    pr = pr[keep]
+    disc = {'AUC': [], 'AUC_fold_mean': [], 'AUC_fold_sd': [], 'roc': {}}
+    for n in TOPN_GRID:
+        g = pr[pr.topn == n]
+        disc['AUC'].append(roc_auc_score(g.y_mal, g.p_mal))
+        f = [roc_auc_score(h.y_mal, h.p_mal) for _, h in g.groupby('fold')]
+        disc['AUC_fold_mean'].append(np.mean(f)); disc['AUC_fold_sd'].append(np.std(f, ddof=1))
+        disc['roc'][n] = (g.y_mal.values, g.p_mal.values)
+    disc['n_mal'] = int((pr[pr.topn == TOPN_GRID[0]].y_mal == 1).sum())
+    disc['n_ben'] = int((pr[pr.topn == TOPN_GRID[0]].y_mal == 0).sum())
+    epi_mask = {}
+    val = {c: [] for c in EPI_COH + ['Mean']}
+    roc = {}
+    for n in TOPN_GRID:
+        with open(config.CACHES / f'ADAPT_MS_V2_topn{n}_basic_results.pkl', 'rb') as fh:
+            r = pickle.load(fh)['all_results']
+        ys, ps, per = [], [], []
+        for c in EPI_COH:
+            d = r[c]
+            y = 1 - d['true_label_encoded'].values
+            p = 1 - d['probability'].values
+            if c not in epi_mask:
+                m = load_validation_metadata(c).reindex(d['sample'].values)
+                epi_mask[c] = np.array([yy == 0 or _is_epi_carcinoma(row)
+                                        for (_, row), yy in zip(m.iterrows(), y)])
+            k = epi_mask[c]
+            a = roc_auc_score(y[k], p[k])
+            val[c].append(a); per.append(a)
+            ys.append(y[k]); ps.append(p[k])
+        val['Mean'].append(float(np.mean(per)))
+        roc[n] = (np.concatenate(ys), np.concatenate(ps))
+    n_val = (int(sum((roc[TOPN_GRID[0]][0] == 1))), int(sum((roc[TOPN_GRID[0]][0] == 0))))
+    return dict(disc=disc, val=val, roc=roc, n_val=n_val)
 
 
 def load():
-    with contextlib.redirect_stdout(io.StringIO()):
-        return nbutils.figS7_inputs(config.CACHES, verbose=False)
+    metrics = {c: {m: [] for m in ('AUC', 'Sens', 'Spec', 'PPV', 'NPV')}
+               for c in COHORTS + ['Mean']}
+    pooled = {}
+    for n in TOPN_GRID:
+        with open(config.CACHES / f'ADAPT_MS_V2_topn{n}_basic_results.pkl', 'rb') as fh:
+            d = pickle.load(fh)
+        per = {m: [] for m in metrics['Mean']}
+        for met in d['all_metrics']:
+            c = met['Dataset']
+            if c not in COHORTS:
+                continue
+            tp, tn, fp, fn = met['TP'], met['TN'], met['FP'], met['FN']
+            vals = {'AUC': met.get('AUC', np.nan),
+                    'Sens': tp / (tp + fn) if tp + fn else np.nan,
+                    'Spec': tn / (tn + fp) if tn + fp else np.nan,
+                    'PPV': tp / (tp + fp) if tp + fp else np.nan,
+                    'NPV': tn / (tn + fn) if tn + fn else np.nan}
+            for m in per:
+                metrics[c][m].append(vals[m])
+                per[m].append(vals[m])
+        for m in per:
+            metrics['Mean'][m].append(float(np.nanmean(per[m])))
+        r = d['all_results']
+        y = np.concatenate([1 - r[c]['true_label_encoded'].values for c in COHORTS if c in r])
+        p = np.concatenate([1 - r[c]['probability'].values for c in COHORTS if c in r])
+        pooled[n] = (y, p)
+    disc = nbutils.figS7_discovery_cv(config.CACHES, TOPN_GRID)
+    disc_roc = nbutils.figS7_discovery_roc(config.CACHES, TOPN_GRID)
+    if disc is None or disc_roc is None:
+        raise SystemExit('run src/stats_discovery_cv_topn.py first')
+    return dict(metrics=metrics, pooled=pooled, disc=disc, disc_roc=disc_roc,
+                epi=load_epithelial(pooled))
+
+
+def _x_axis(ax, sparse=False):
+    ax.set_xscale('log')
+    ax.set_xlim(*XLIM)
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xticks(TOPN_GRID)
+    shown = {5, 20, 50, 100, 200} if sparse else set(TOPN_GRID)
+    ax.set_xticklabels([str(t) if t in shown else '' for t in TOPN_GRID], fontsize=FS_SMALL,
+                       rotation=45, ha='right', rotation_mode='anchor')
+
+
+def _metric(ax, data, key):
+    metric, pretty = METRIC[key]
+    M, D = data['metrics'], data['disc']
+    cohorts = COHORTS
+    if key == 'B':
+        E = data['epi']
+        M = {c: {'AUC': E['val'][c]} for c in EPI_COH + ['Mean']}
+        D = E['disc']
+        cohorts = EPI_COH
+    for c in cohorts:
+        ax.plot(TOPN_GRID, M[c][metric], '-', color=COL[c], lw=LINE_LW, alpha=LINE_A,
+                marker='o', markersize=MARK, markerfacecolor=COL[c], markeredgecolor=EDGE_C,
+                markeredgewidth=0.25, zorder=3, clip_on=False)
+    ax.plot(TOPN_GRID, M['Mean'][metric], '-', color=INK, lw=MEAN_LW, zorder=4, clip_on=False)
+    if metric == 'AUC':
+        m, sd = np.asarray(D['AUC_fold_mean']), np.asarray(D['AUC_fold_sd'])
+        ax.fill_between(TOPN_GRID, m - sd, m + sd, color=DISC, alpha=0.18, lw=0, zorder=1)
+    ax.plot(TOPN_GRID, D[metric], '--', color=DISC, lw=DISC_LW, marker='s', markersize=MARK,
+            markerfacecolor=DISC, markeredgecolor=EDGE_C, markeredgewidth=0.25, zorder=5,
+            clip_on=False)
+    _x_axis(ax, sparse=metric != 'AUC')
+    ax.set_xlabel('Features per split (top-N)', fontsize=FS)
+    ax.set_ylabel(pretty, fontsize=FS)
+    if metric == 'AUC':
+        lo = np.floor(min(np.nanmin(M[c]['AUC']) for c in cohorts) * 20) / 20
+        if key == 'B':
+            lo = min(lo, 0.70)      # room for the two notes under the curves
+        ax.set_ylim(max(lo, 0.5), 1.0)
+        ax.set_yticks(np.round(np.arange(max(lo, 0.5), 1.001, 0.05), 2))
+        dv, mv = np.asarray(D['AUC']), np.asarray(M['Mean']['AUC'])
+        k = TOPN_GRID.index(config.TOPN_BASIC)
+        ax.axvline(config.TOPN_BASIC, color=INK, ls=':', lw=0.7, zorder=2)
+        ax.text(config.TOPN_BASIC * 1.04, ax.get_ylim()[1] - 0.004, f'used: {config.TOPN_BASIC}',
+                fontsize=FS_SMALL, va='top', ha='left', color=INK)
+        if key == 'B':
+            ax.text(0.03, 0.03, f'discovery CV: {D["n_mal"]} carcinomas vs {D["n_ben"]} benign\n'
+                    f'validation Val1-Val4: {data["epi"]["n_val"][0]} vs {data["epi"]["n_val"][1]}',
+                    transform=ax.transAxes, fontsize=FS_SMALL, ha='left', va='bottom', color='#333')
+        ax.text(0.03, 0.03 if key == 'A' else 0.16,
+                f'at {config.TOPN_BASIC}: discovery CV {dv[k]:.3f} (max {np.nanmax(dv):.3f})\n'
+                f'at {config.TOPN_BASIC}: validation mean {mv[k]:.3f} (max {np.nanmax(mv):.3f})',
+                transform=ax.transAxes, fontsize=FS_SMALL, ha='left', va='bottom', color='#333')
+    else:
+        ax.set_ylim(0, 1.02)
+        ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
+    ax.grid(True, which='major', color='#b0b0b0', alpha=0.3, lw=0.4)
+    ax.set_axisbelow(True)
+    ax.tick_params(axis='y', labelsize=FS_SMALL)
+
+
+def _roc(ax, pooled, title, ylabel=True):
+    cmap = plt.get_cmap('viridis')
+    ax.plot([0, 1], [0, 1], '--', color=INK, lw=0.5, alpha=0.4, zorder=1)
+    handles = []
+    for i, n in enumerate(TOPN_GRID):
+        if n not in pooled:
+            continue
+        y, p = pooled[n]
+        ok = np.isfinite(y) & np.isfinite(p)
+        fpr, tpr, _ = roc_curve(y[ok], p[ok])
+        col = cmap(i / (len(TOPN_GRID) - 1))
+        ax.plot(fpr, tpr, lw=1.0, color=col, zorder=2)
+        handles.append(Line2D([], [], color=col, lw=1.2,
+                              label=f'{n} ({roc_auc_score(y[ok], p[ok]):.3f})'))
+    ax.set_xlim(-0.02, 1.02)
+    ax.set_ylim(-0.02, 1.02)
+    t = np.round(np.arange(0, 1.01, 0.2), 1)
+    ax.set_xticks(t)
+    ax.set_yticks(t)
+    ax.tick_params(labelsize=FS_SMALL)
+    if not ylabel:
+        ax.set_yticklabels([])
+    ax.set_xlabel('False positive rate', fontsize=FS)
+    if ylabel:
+        ax.set_ylabel('True positive rate', fontsize=FS)
+    ax.set_title(title, fontsize=FS, pad=3)
+    ax.legend(handles=handles, title='top-N (AUC)', title_fontsize=FS_SMALL, fontsize=FS_SMALL,
+              loc='lower right', ncol=2, handlelength=1.0, columnspacing=0.6,
+              labelspacing=0.2, borderaxespad=0.1)
+
+
+def _legend(page):
+    hs = [Line2D([], [], color=COL[c], lw=LINE_LW, marker='o', markersize=MARK,
+                 markerfacecolor=COL[c], markeredgecolor=EDGE_C, markeredgewidth=0.25, label=c)
+          for c in COHORTS]
+    hs.append(Line2D([], [], color=INK, lw=MEAN_LW, label='Validation mean'))
+    hs.append(Line2D([], [], color=DISC, lw=DISC_LW, ls='--', marker='s', markersize=MARK,
+                     markeredgecolor=EDGE_C, markeredgewidth=0.25,
+                     label='Discovery 5-fold CV (A, B: band = ±1 SD across folds)'))
+    page.fig.legend(handles=hs, loc='center', ncol=7, fontsize=FS, frameon=False,
+                    bbox_to_anchor=(0.5, 1 - 488 / H), handlelength=1.6, columnspacing=1.0)
 
 
 def build(data=None):
     data = data if data is not None else load()
     page = xf.Page(W, H)
-    for key, fn in PANELS.items():
-        fn(page.axes(*RECT[key]), data, page)
+    for k in 'ABFGHI':
+        _metric(page.axes(*RECT[k]), data, k)
+    _roc(page.axes(*RECT['C']), data['disc_roc'],
+         f'Discovery 5-fold CV (n={data["disc"]["n"]})')
+    _roc(page.axes(*RECT['D']), data['pooled'],
+         f"Validation, pooled (n={len(data['pooled'][TOPN_GRID[0]][0])})", ylabel=False)
+    E = data['epi']
+    _roc(page.axes(*RECT['E']), E['roc'],
+         f'Validation, epithelial vs benign (n={sum(E["n_val"])})', ylabel=False)
+    for k, (x0, y0, _, _) in RECT.items():
+        dx = 34 if k in 'ABFGHI' else (32 if k == 'C' else 8)
+        page.letter(x0 - dx, y0 - 8, k)
+    _legend(page)
     return page
 
 

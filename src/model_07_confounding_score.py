@@ -3,9 +3,9 @@
 Combines the clinical covariates into a single per-sample score and tests it against the
 ADAPT-MS output. The pooled test alone is misleading -- malignant and benign patients
 differ in the covariates themselves -- so the score is also examined within each
-diagnostic class, which is what Supplementary Figure S6 then plots covariate by covariate.
+diagnostic class, which is what Supplementary Figure S9 then plots covariate by covariate.
 
-Prerequisite for figS06_covariate_vs_prediction.py, which reads the per-sample table at
+Prerequisite for figS09_covariate_vs_prediction.py, which reads the per-sample table at
 import with no fallback.
 
 Motivation : single covariates (age, BMI, race, menopausal status) showed no

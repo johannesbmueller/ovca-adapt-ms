@@ -249,7 +249,7 @@ o_rows = []
 for c in COHORTS:
     d = V[c]
     # recalibrated values go to *_recal columns; the primary columns stay the raw Basic-mode
-    # output so that Figure 4 / S10 report the Basic classifier
+    # output so that Figure 5 / Supplementary Figure S11 report the ADAPT-MS classifier itself
     d['p_mal_prot_only'] = d['p_mal_prot_only_raw']
     d['p_mal_prot_plus_orads'] = d['p_mal_prot_plus_orads_raw']
     d['p_mal_prot_only_recal'] = 1 - d['sample_id'].map(prot_q[c]).astype(float)

@@ -20,8 +20,9 @@ Each panel is drawn by the builder in `utils/panels_suppl.py` that the notebook 
 is saved on its own -- the figures in the paper were assembled from these panels.
 
 Reads
-  discovery aligned tables; config.CACHES/figure3_confounding.tsv,
-  figure3_coexp_module_go.json  (cache stems keep their historical numbering)
+  discovery aligned tables (four diagnostic categories, n=1,022);
+  config.DISCOVERY_CACHES/figure3_confounding.tsv (cache stem keeps its historical numbering);
+  config.DISCOVERY_CACHES/figS4_coexp_module_go_<hash>.json (module enrichment, keyed to membership)
 
 Writes
   config.PANELS/SupplFigureS04/{A..J}_*.{svg,pdf,png}
@@ -36,7 +37,7 @@ import config
 import pandas as pd
 
 from utils.paper_utils import (set_lancet_style, save_panel, load_discovery_data,
-                               VolcanoPlotter, OKABE_ITO_LIST)
+                               VolcanoPlotter, OKABE_ITO_LIST, CATEGORY_ORDER)
 from utils import panels_suppl as suppl, nbutils
 
 warnings.filterwarnings('ignore')
@@ -55,6 +56,10 @@ LOWESS_PANELS = [('LUM',   'Body mass index', 'BMI', 'H', 0),
 # 1. Data
 # ---------------------------------------------------------------------------
 prot_df, meta_df, gene_dict = load_discovery_data()
+# Analysis set only: the four diagnostic categories (n=1,022 of the 1,061 measured runs).
+# Without this the metadata screen (E) also tested high-risk / excluded / surveillance runs.
+keep = meta_df['Sample category'].isin(CATEGORY_ORDER)
+prot_df, meta_df = prot_df.loc[keep], meta_df.loc[keep].copy()
 X = prot_df.apply(pd.to_numeric, errors='coerce')
 print(f'Discovery: {prot_df.shape[0]} samples x {prot_df.shape[1]} proteins')
 
@@ -78,25 +83,29 @@ print(f"non-epithelial : {(res_nonepi['qValue'] < 0.05).sum()} sig (q<0.05)")
 qmap = nbutils.metadata_significance(X, meta_df, CAT_COVARIATES, CONT_COVARIATES)
 expr, dom_param = nbutils.significant_gene_matrix(X, gene_dict, qmap, q=0.01)
 print(f'metadata-significant proteins (q<0.01): {expr.shape[1]}')
+for p_, q_ in qmap.items():
+    print(f'   {p_:<18} q<0.01: {(q_ < 0.01).sum()}')
 
 # Co-expression network over exactly those proteins, Louvain modules, cached enrichment.
 G, comms, pos = nbutils.coexpression_graph(expr, corr_thresh=0.55, resolution=0.3,
                                            min_community=10, seed=42)
-terms = nbutils.module_enrichment(comms, config.CACHES / 'figure3_coexp_module_go.json')
+# cache keyed to the module membership, so a changed module set is never mislabelled
+terms = nbutils.module_enrichment(comms, suppl.module_cache_path(comms))
 print(f'network: {G.number_of_nodes()} nodes, {len(comms)} modules')
 for ci, com in enumerate(comms):
     print(f"  M{ci} (n={len(com)}): {terms.get(str(ci), '')}")
 
 # Per-protein partial eta-squared, crude and covariate-adjusted.
-conf = pd.read_csv(config.CACHES / 'figure3_confounding.tsv', sep='\t')
+conf = pd.read_csv(config.DISCOVERY_CACHES / 'figure3_confounding.tsv', sep='\t')
 cov_colors = dict(zip(['Age', 'BMI', 'Race', 'Menopause'], OKABE_ITO_LIST[:4]))
 print(f"{len(conf)} proteins | covariate-dominated: "
       f"{(conf['top_cov_eta2'] > conf['eta2_malignancy']).sum()}")
+print('   dominant covariate:', conf['top_covariate'].value_counts().to_dict())
 
 # ---------------------------------------------------------------------------
 # 4. Panels
 # ---------------------------------------------------------------------------
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
 save_panel(suppl.figS4_volcano(res_epi, 'Epithelial (B vs M)', 'A'),
            FIG, 'A', 'volcano_epithelial')

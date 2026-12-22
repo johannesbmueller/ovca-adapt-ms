@@ -63,7 +63,7 @@ f4 = nbutils.fig3_inputs(config.CACHES, COHORTS, CA125_COL, suffix=SUFFIX)
 # ---------------------------------------------------------------------------
 # 2. Panels
 # ---------------------------------------------------------------------------
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
 # A: the architecture drawing is maintained by hand and only placed here.
 save_panel(panels.fig3_schematic(config.FIGURES / 'Figure4A_dropin.pdf'),

@@ -41,8 +41,8 @@ warnings.filterwarnings('ignore')
 
 RES = str(config.CACHES)
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
-PKL = ({'Basic': 'ADAPT_MS_EN_Basic_results.pkl',
-        'Basic, recalibrated': 'ADAPT_MS_EN_Recalibrated_results.pkl'}
+PKL = ({config.PRIMARY_LABEL: 'ADAPT_MS_EN_Basic_results.pkl',
+        config.SECOND_CONFIG[0]: 'ADAPT_MS_EN_Recalibrated_results.pkl'}
        if config.FIGURE_SET == 'recal' else
        {'Sequential': 'ADAPT_MS_EN_Sequential_results.pkl',
         'Basic': 'ADAPT_MS_EN_Basic_results.pkl'})

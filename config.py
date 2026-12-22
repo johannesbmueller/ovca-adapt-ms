@@ -10,6 +10,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
 
+
+def rel(path):
+    """Path relative to the repository root, for printing (falls back to the path as given)."""
+    try:
+        return Path(path).resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
 # --- repo-internal (present in the repository) ---
 UTILS            = REPO_ROOT / 'utils'
 SRC              = REPO_ROOT / 'src'
@@ -20,6 +28,10 @@ DATA_CURATED     = DATA / 'curated'        # gitignored; produced by step 00
 ALIGNED_METADATA = DATA_CURATED / 'aligned_metadata'
 RESULTS          = REPO_ROOT / 'results'
 CACHES           = RESULTS / 'caches'      # gitignored; per-sample prediction caches
+# Discovery-only caches (Figure 2, Supplementary Figures S1-S4: enrichment, STRING modules,
+# confounding table). These figures do not depend on the classifier, so this path does NOT
+# move with OVCA_SET -- a recal run reads the same caches and never re-queries Enrichr/STRING.
+DISCOVERY_CACHES = RESULTS / 'caches'
 # One file per subpanel, grouped by figure; the figures in the paper were assembled
 # from these panels.
 PANELS           = RESULTS / 'panels'
@@ -28,7 +40,7 @@ DIAGNOSTICS      = RESULTS / 'diagnostics'
 # Manuscript files (not distributed with the code).
 MANUSCRIPT       = REPO_ROOT / 'manuscript'
 FIGURES          = MANUSCRIPT / 'figures'      # figure files, incl. the Figure 3A schematic
-SUPPLEMENT       = MANUSCRIPT / 'supplement'   # Supplementary_Figure_S01..S11
+SUPPLEMENT       = MANUSCRIPT / 'supplement'   # curated Supplementary_Figure_S01..S11.ai (original numbering)
 TABLES           = MANUSCRIPT / 'tables'       # Table1 (+ per-cohort)
 # A re-analysis can write its tables elsewhere, leaving the manuscript's copies untouched.
 import os as _os
@@ -48,10 +60,12 @@ PREDICTIONS = RESULTS / 'predictions'
 FIGURES_OUT = MANUSCRIPT / 'figures_updated'
 
 # --- Figure set -----------------------------------------------------------------
-# The paper's primary configuration is ADAPT-MS Sequential (oracle). OVCA_SET=recal
-# rebuilds the whole figure set from ADAPT-MS Basic with a sequential logit-shift
-# recalibration of its output (model_10_sequential_recalibration.py): discrimination is
-# Basic's, the recalibration only moves the probability scale per site. Every path that
+# Default set: the earlier analysis with ADAPT-MS Sequential (oracle) as primary configuration,
+# kept for reference. OVCA_SET=recal is the published set: it rebuilds every figure from the
+# Basic-mode classifier -- called simply "the ADAPT-MS classifier" in the paper and in every
+# figure label -- with a sequential logit-shift recalibration of its output as a supplementary
+# analysis (model_10_sequential_recalibration.py): discrimination is the classifier's own,
+# the recalibration only moves the probability scale per site. Every path that
 # a figure, table or derived cache is written to moves to a *_recal sibling, so the two
 # sets never overwrite each other. Run model_02 and model_10 first (see PIPELINE.md).
 FIGURE_SET = _os.environ.get('OVCA_SET', '').strip()
@@ -70,17 +84,18 @@ if FIGURE_SET == 'recal':
         TABLES = RESULTS / 'tables_recal'
     PRIMARY_MODE = 'basic'
     PRIMARY_TOPN = TOPN_BASIC
-    # 2026-12-17: the primary slot (ADAPT_MS_EN_Sequential_results.pkl) holds ADAPT-MS Basic;
-    # the recalibrated stream is ADAPT_MS_EN_Recalibrated_results.pkl and appears only where the
-    # recalibration itself is examined (S12, and as a labelled comparison row in tables).
-    PRIMARY_LABEL = 'ADAPT-MS Basic'
-    PRIMARY_SHORT = 'Basic'
-    PRIMARY_NAME = 'Basic'
+    # 2026-12-17: the primary slot (ADAPT_MS_EN_Sequential_results.pkl) holds the Basic-mode
+    # classifier; the recalibrated stream is ADAPT_MS_EN_Recalibrated_results.pkl and appears
+    # only where the recalibration itself is examined (Supplementary Figure S5, and as a
+    # labelled comparison row in tables). Displayed as plain "ADAPT-MS" (2026-12-22).
+    PRIMARY_LABEL = 'ADAPT-MS'
+    PRIMARY_SHORT = 'ADAPT-MS'
+    PRIMARY_NAME = 'ADAPT-MS'
 elif FIGURE_SET:
     raise ValueError(f'unknown OVCA_SET {FIGURE_SET!r} (expected "" or "recal")')
 
 # Second configuration in the method-comparison tables (label, cache file)
-SECOND_CONFIG = (('ADAPT-MS Basic, recalibrated', 'ADAPT_MS_EN_Recalibrated_results.pkl')
+SECOND_CONFIG = (('ADAPT-MS, recalibrated', 'ADAPT_MS_EN_Recalibrated_results.pkl')
                  if FIGURE_SET == 'recal' else ('ADAPT-MS Basic', 'ADAPT_MS_EN_Basic_results.pkl'))
 
 # --- Data-table locations -------------------------------------------------------
@@ -93,7 +108,7 @@ DISCOVERY_PROT_UNCORRECTED = DATA_RAW / 'discovery' / 'OvCa_discovery_filtered_f
 DISCOVERY_META      = DATA_RAW / 'discovery' / 'OvCa_discovery_filtered_final_metadata_20251128.txt'
 RAW_PG_MATRIX       = DATA_RAW / 'diann' / 'report.pg_matrix.tsv'   # full-study, gene mapping
 # Published plasma-QC marker panels (platelet / erythrocyte / PBMC sheets), used for the
-# contamination indices in Supplementary Figure S7. Obtain per data/README.md.
+# contamination indices in Supplementary Figure S10. Obtain per data/README.md.
 CONTAMINATION_PANELS = DATA_RAW / '44321_2025_309_MOESM7_ESM.xlsx'
 # INTERNAL Record-ID-level annotation exports used only by Figure 6 (fig06_false_call_odds.py):
 # discovery pathology free text + protocol deviations, family history, analyte. Not distributed;

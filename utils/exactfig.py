@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 PT = 1 / 72  # inch per point
 
-# House style measured from the curated figures (Figure 2-4, S1-S11).
+# House style measured from the curated figures (Figure 2-4, S1-S11; .ai numbering).
 INK = '#231f20'          # Illustrator's CMYK black as it appears in the files
 FONT = 'Arial'
 FS = 7.0                 # body text: tick labels, axis labels, legends

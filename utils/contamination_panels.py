@@ -1,8 +1,8 @@
 """
 Blood-cell and coagulation contamination panels for plasma quality control.
 
-Used by the Supplementary Figure S7 generator. Panels come from the published PCA-N
-workbook (platelet, erythrocyte, PBMC sheets); the coagulation panel is defined in S7,
+Used by the Supplementary Figure S10 generator. Panels come from the published PCA-N
+workbook (platelet, erythrocyte, PBMC sheets); the coagulation panel is defined in S10,
 since the workbook has no coagulation sheet (see Geyer et al., EMBO Mol Med 2019;11:e10427).
 
 The contamination index of a cell type is the summed raw intensity of its marker proteins

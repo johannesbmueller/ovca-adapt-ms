@@ -23,7 +23,7 @@ data/
 │   │                  history, analyte); locations can be overridden with the OVCA_ANNOT_*
 │   │                  environment variables listed in config.py
 │   └── (xlsx)         published plasma-QC marker panels (platelet, erythrocyte, PBMC) used
-│                      for the contamination indices in Supplementary Figure S7
+│                      for the contamination indices in Supplementary Figure S10
 └── curated/
     └── aligned_metadata/   OvCa_{cohort}_{metadata,prot}_aligned.txt, written by step 1 of
                             PIPELINE.md

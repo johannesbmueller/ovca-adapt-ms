@@ -17,8 +17,10 @@ layout, gene labels, n / q / r values).
   H  LUM vs BMI      I  CPN2 vs BMI      J  VCAM1 vs age   (bootstrap LOWESS bands)
 
 Data: as `src/figS04_covariate_structure.py` (discovery tables, VolcanoPlotter,
-nbutils.metadata_significance / coexpression_graph, config.CACHES/figure3_confounding.tsv,
-the cached module enrichment figure3_coexp_module_go.json -- no network calls).
+nbutils.metadata_significance / coexpression_graph, config.DISCOVERY_CACHES/figure3_confounding.tsv,
+the module enrichment cached under a name keyed to the module membership
+(panels_suppl.module_cache_path; STRING is queried once for a new module set)).
+Restricted to the four diagnostic categories (n=1,022).
 
 Panel E: the spring layout of the current data is rotated/reflected/scaled onto the .ai
 layout by a Procrustes fit of the module centroids, so the hand-placed module labels of the
@@ -71,11 +73,14 @@ BIO_BOX = {'Epithelial benign': '#148a6a', 'Epithelial malignant': '#ba611b',   
 COV_COL = {'Age': '#0072b2', 'BMI': '#d55e00', 'Race': '#009e73', 'Menopause': '#cc79a7'}
 PARAM_COL = {'Sample category': '#0072b2', 'Race': '#d55e00', 'Menopausal status': '#009e73',
              'Patient age': '#cc79a7', 'Body mass index': '#e69f00'}
-PARAM_LABEL = {'Sample category': 'Sample category', 'Race': 'Race',
+PARAM_LABEL = {'Sample category': 'Diagnosis', 'Race': 'Race',
                'Menopausal status': 'Menopause', 'Patient age': 'Age', 'Body mass index': 'BMI'}
 MODULE_PAL = ['#0072b2', '#e69f00', '#009e73', '#cc79a7', '#56b4e9', '#d55e00', '#000000',
               '#999999']
 MAL_C, BEN_C = '#d55e00', '#009e73'
+# panel C (co-author request: distinct colours, not two near-identical oranges that also
+# clash with the q-value colours of A/B): sky blue / reddish purple / vermillion
+FC_C_COL = {'epi': '#56b4e9', 'ne': '#cc79a7', 'both': '#d55e00'}
 
 CAT_COVARIATES = ['Sample category', 'Race', 'Menopausal status']
 CONT_COVARIATES = ['Patient age', 'Body mass index']
@@ -143,11 +148,14 @@ NODE_SCALE = 0.537                         # node diameter = NODE_SCALE * sqrt(6
 # Data
 # ---------------------------------------------------------------------------
 def load():
-    from utils.paper_utils import load_discovery_data, VolcanoPlotter
+    from utils.paper_utils import load_discovery_data, VolcanoPlotter, CATEGORY_ORDER
     from utils import nbutils
-    from utils.panels_suppl import boot_lowess_ci
+    from utils.panels_suppl import boot_lowess_ci, module_cache_path
 
     prot_df, meta_df, gene_dict = load_discovery_data()
+    # analysis set only (n=1,022): high-risk / excluded / surveillance runs never enter
+    keep = meta_df['Sample category'].isin(CATEGORY_ORDER)
+    prot_df, meta_df = prot_df.loc[keep], meta_df.loc[keep].copy()
     X = prot_df.apply(pd.to_numeric, errors='coerce')
     nbutils.assign_bio_groups(meta_df)
     vp_epi = VolcanoPlotter(prot_df, meta_df, category_col='bio_group', gene_dict=gene_dict)
@@ -168,10 +176,10 @@ def load():
     expr, dom = nbutils.significant_gene_matrix(X, gene_dict, qmap, q=0.01)
     G, comms, pos = nbutils.coexpression_graph(expr, corr_thresh=0.55, resolution=0.3,
                                                min_community=10, seed=42)
-    terms = nbutils.module_enrichment(comms, config.CACHES / 'figure3_coexp_module_go.json')
+    terms = nbutils.module_enrichment(comms, module_cache_path(comms))
 
     # F, G
-    conf = pd.read_csv(config.CACHES / 'figure3_confounding.tsv', sep='\t')
+    conf = pd.read_csv(config.DISCOVERY_CACHES / 'figure3_confounding.tsv', sep='\t')
 
     # H-J
     malignancy = meta_df['pooled_category'].map(
@@ -414,14 +422,18 @@ def panel_C(ax, data, page):
     df = pd.DataFrame({'FC1': r1.loc[common, 'FoldChange'], 'FC2': r2.loc[common, 'FoldChange'],
                        'Gene': r1.loc[common, 'Gene'], 'q1': r1.loc[common, 'qValue'],
                        'q2': r2.loc[common, 'qValue']})
-    both = (df['q1'] < 0.05) & (df['q2'] < 0.05)
-    one = ((df['q1'] < 0.05) | (df['q2'] < 0.05)) & ~both
+    s1, s2 = df['q1'] < 0.05, df['q2'] < 0.05
+    both, epi, ne = s1 & s2, s1 & ~s2, s2 & ~s1
+    ns = ~s1 & ~s2
     _style(ax)
-    _dot(ax, df.loc[~one & ~both, 'FC1'], df.loc[~one & ~both, 'FC2'], FC_NS_D, '#cccccc', 0.5,
-         zorder=2)
-    _dot(ax, df.loc[one, 'FC1'], df.loc[one, 'FC2'], FC_SIG_D, '#dd8452', 0.7, zorder=3)
+    _dot(ax, df.loc[ns, 'FC1'], df.loc[ns, 'FC2'], FC_NS_D, '#cccccc', 0.5, zorder=2)
+    _dot(ax, df.loc[epi, 'FC1'], df.loc[epi, 'FC2'], FC_SIG_D, FC_C_COL['epi'], 0.7, zorder=3)
+    if ne.any():
+        _dot(ax, df.loc[ne, 'FC1'], df.loc[ne, 'FC2'], FC_BOTH_D, FC_C_COL['ne'], 0.9,
+             zorder=4)
     if both.any():
-        _dot(ax, df.loc[both, 'FC1'], df.loc[both, 'FC2'], FC_BOTH_D, '#c44e52', 0.8, zorder=4)
+        _dot(ax, df.loc[both, 'FC1'], df.loc[both, 'FC2'], FC_BOTH_D, FC_C_COL['both'], 0.9,
+             zorder=5)
     lim = max(df['FC1'].abs().max(), df['FC2'].abs().max()) * 1.1
     ax.plot([-lim, lim], [-lim, lim], '--', color=BLACK, lw=0.5, alpha=0.4, zorder=1)
     ax.axhline(0, ls='--', lw=0.5, color=GREY, alpha=0.3, zorder=1)
@@ -440,15 +452,18 @@ def panel_C(ax, data, page):
     _gene_labels(ax, page, 'C', top['FC1'], top['FC2'], top['Gene'], (lo, hi), (lo, hi))
 
     r, _ = stats.pearsonr(df['FC1'], df['FC2'])
-    page.text(32.8, 175.0, f'r = {r:.2f}', size=FS_TICK, color=BLACK)
-    _page_dot(page, 28.78, 179.60, FC_NS_D, '#cccccc', 0.5)
-    page.text(32.8, 180.7, 'n.s.', size=FS_TICK, color=BLACK)
-    _page_dot(page, 28.78, 186.52, FC_SIG_D, '#dd8452', 0.7)
-    page.text(32.8, 187.6, 'Sig. in (Epithelial- ', size=FS_TICK, color=BLACK)
-    page.text(32.8, 196.0, '(B vs M))', size=FS_TICK, color=BLACK)
-    if both.any():
-        _page_dot(page, 28.78, 201.6, FC_BOTH_D, '#c44e52', 0.8)
-        page.text(32.8, 204.0, 'Sig. in both', size=FS_TICK, color=BLACK)
+    page.text(32.8, 175.0, f'r = {r:.2f};  q < 0.05 in:', size=FS_TICK, color=BLACK)
+    entries = [('n.s.', '#cccccc', FC_NS_D, 0.5, ns.sum()),
+               ('Epi. only', FC_C_COL['epi'], FC_SIG_D, 0.7, epi.sum()),
+               ('Non-epi. only', FC_C_COL['ne'], FC_BOTH_D, 0.9, ne.sum()),
+               ('Both', FC_C_COL['both'], FC_BOTH_D, 0.9, both.sum())]
+    yb = 182.2
+    for lab, col, d, a, n in entries:
+        if not n:
+            continue
+        _page_dot(page, 28.78, yb - 1.1, d, col, a)
+        page.text(32.8, yb, f'{lab} ({n})', size=FS_TICK, color=BLACK)
+        yb += 7.2
     page.text(29.0, 316.5, 'Fold change (Epithelial (B vs M))', size=FS_LAB, color=BLACK)
     _vlabel(page, 8.7, 315.5, 'Fold change (Non-epithelial (B vs M))')
     _letter(page, 'C')
@@ -506,7 +521,10 @@ E_LABEL = {0: ((367.12, 178.78, 441.20, 190.37), [(368.8, 187.2)]),
            3: ((452.28, 181.14, 532.21, 193.20), [(454.0, 190.0)])}
 E_LEG_X, E_LEG_Y0, E_LEG_DY, E_LEG_D, E_LEG_TX, E_LEG_TY0 = 331.31, 200.99, 12.40, 8.72, 341.8, 203.4
 E_NODE_BOX = (352.07, 15.58, 524.11, 187.17)   # extent of the .ai's nodes
-E_SMALL = 15                                # modules this small get a box, not a hull
+E_SMALL = 15                                # modules this small get a leader line
+# display names for long enrichment terms (the term itself is unchanged in the cache)
+E_TERM_SHORT = {'Dengue 2 interactions with complement and coagulation cascades':
+                'Complement and coagulation'}
 
 
 def _procrustes(src, dst, w):
@@ -568,16 +586,13 @@ def panel_E(ax, data, page):
         if len(pts) >= 3:
             try:
                 h = ConvexHull(pts)
-                ax.add_patch(Polygon(pts[h.vertices], closed=True, facecolor=mc, alpha=0.09,
+                # small modules get a stronger shade so they stay visible (the old open
+                # rectangle around them read as a stray square on top of M3)
+                ax.add_patch(Polygon(pts[h.vertices], closed=True, facecolor=mc,
+                                     alpha=0.22 if len(com) < E_SMALL else 0.09,
                                      edgecolor='none', zorder=0))
             except Exception:
                 pass
-        if len(com) < E_SMALL:
-            r = np.array([NODE_SCALE * np.sqrt(6 + 4 * G.degree(n)) / 2 for n in com])
-            bx0, by0 = (pts[:, 0] - r).min() - 2.5, (pts[:, 1] - r).min() - 2.5
-            bx1, by1 = (pts[:, 0] + r).max() + 2.5, (pts[:, 1] + r).max() + 2.5
-            ax.add_patch(Rectangle((bx0, by0), bx1 - bx0, by1 - by0, facecolor='none',
-                                   edgecolor=mc, lw=0.9, zorder=4))
 
     w = np.array([G[u][v]['weight'] for u, v in G.edges])
     segs = [[qpos[u], qpos[v]] for u, v in G.edges]
@@ -592,7 +607,8 @@ def panel_E(ax, data, page):
         if ci not in E_LABEL:
             continue
         (bx0, by0, bx1, by1), origins = E_LABEL[ci]
-        term = data['terms'].get(str(ci), '').split(': ')[-1][:26]
+        term = data['terms'].get(str(ci), '').split(': ')[-1]
+        term = E_TERM_SHORT.get(term, term)[:26]
         lines = _wrap(f'M{ci}: {term}', bx1 - bx0 - 2.0)
         mc = MODULE_PAL[ci % len(MODULE_PAL)]
         ox, oy = origins[0]
@@ -604,6 +620,13 @@ def panel_E(ax, data, page):
                                       zorder=6))
         for j, s in enumerate(lines):
             page.text(ox, oy + 10.8 * j, s, size=FS_LAB, color=BLACK, zorder=7)
+        if len(comms[ci]) < E_SMALL:
+            # small module: thin leader from its label to the module (replaces the open
+            # square that used to sit on top of it)
+            cx, cy = np.mean([qpos[n] for n in comms[ci]], axis=0)
+            lx = min(max(cx, bx0), bx1)
+            ly = by0 if cy < by0 else by1
+            ax.plot([lx, cx], [ly, cy], color=mc, lw=0.6, zorder=5, clip_on=False)
 
     for i, p in enumerate(data['qmap']):
         _page_dot(page, E_LEG_X, E_LEG_Y0 + E_LEG_DY * i, E_LEG_D, PARAM_COL[p])

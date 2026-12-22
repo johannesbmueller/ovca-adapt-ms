@@ -1,4 +1,4 @@
-"""Subgroup AUCs of ADAPT-MS Basic (the headline classifier), for Supplementary Figure S11 A-E.
+"""Subgroup AUCs of the ADAPT-MS classifier (Basic mode), for Supplementary Figure S6 A-E.
 
 Discrimination within prespecified clinical subgroups, each with a 2000-resample bootstrap
 95% CI:
@@ -9,9 +9,9 @@ Discrimination within prespecified clinical subgroups, each with a 2000-resample
   D  BMI below 25 vs 25 and above, per cohort
   E  invasive EPITHELIAL ovarian carcinoma by FIGO stage (I-IV) against all benign masses,
      Val1-Val4 (ValRP carries no stage or histology). Only pairs from the SAME cohort enter,
-     as in Figure 5C, so between-cohort score offsets do not contribute; CI from 2000
+     as in Figure 4B, so between-cohort score offsets do not contribute; CI from 2000
      bootstraps within cohort and class. Borderline and non-epithelial tumours, which make
-     up most FIGO stage I cases, are shown by histology in Figure 5C instead. The STIC
+     up most FIGO stage I cases, are shown by histology in Figure 4B instead. The STIC
      pre-invasive cases (n=2) are kept as before (pooled against all benign).
 
      Until 2026-12-17 E scored every FIGO stage regardless of histology against the benign
@@ -30,10 +30,10 @@ Reads
   config.CACHES/ADAPT_MS_EN_Basic_results.pkl; validation aligned metadata
   (in the recal set the Sequential slot holds the recalibrated stream, whose time-varying
   site offset moves within-cohort AUCs slightly -- subgroup discrimination is reported for
-  Basic, like the headline and Figure 5)
+  the Basic-mode classifier, like the headline and Figure 4)
 
 Writes
-  config.CACHES/figureS7_subgroup_aucs.tsv   (read by figS11_confounders_subgroups.py)
+  config.CACHES/figureS7_subgroup_aucs.tsv   (read by figS06_subgroups_case_mix.py)
 """
 import os
 import pickle

@@ -52,7 +52,7 @@ ROC_PANELS = [(suppl.MUC16, 'MUC16 (CA-125 protein)', 'C', 'roc_MUC16'),
 
 s6 = nbutils.figS8_inputs(config.CACHES, COHORTS)
 
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
 save_panel(suppl.figS8_confusion(s6['val'], COHORTS, 'A'),
            FIG, 'A', 'confusion_matrices')

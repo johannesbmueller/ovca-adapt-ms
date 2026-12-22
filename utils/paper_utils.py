@@ -311,7 +311,7 @@ def save_panel(fig, figure, letter, name, formats=('svg', 'pdf', 'png'), close=T
 
     Every generator emits its panels separately; the figures in the paper were
     assembled from them. `figure` is the manuscript figure the
-    panel belongs to ('Figure4', 'SupplFigureS09'), `letter` its panel letter.
+    panel belongs to ('Figure4', 'SupplFigureS11'), `letter` its panel letter.
     """
     out_dir = config.PANELS / figure
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -975,7 +975,7 @@ def plot_roc_curves(metrics_list, roc_list, dataset_names, ax=None,
 
 CA125_COL = 'CA-125 at the time of blood collection (within 1 week)'
 # Clinical O-RADS management: category 4 (10-50% risk) and 5 are referred to gynecologic
-# oncology. The O-RADS comparator in Figure 4 C/D uses this rule, not a 0.5 model cut.
+# oncology. The O-RADS comparator in Figure 5 C/D uses this rule, not a 0.5 model cut.
 ORADS_REFER_FROM = 4
 MUC16_PG, WFDC2_PG = 'Q8WXI7', 'Q14508'   # protein groups behind CA-125 and HE4
 
@@ -1006,7 +1006,7 @@ def feature_availability(prot_disc, meta_disc, val_prot, val_meta, cohorts,
                          ca125_col=CA125_COL):
     """Fraction and count of classifiable samples carrying each feature modality.
 
-    Shared by the Supplementary Figure S10 panel A and the notebooks — the proteome panel
+    Shared by Supplementary Figure S11 panel G and the notebooks — the proteome panel
     is complete by construction while ultrasound and serum CA-125 are not, which is the
     constraint ADAPT-MS is built around.
 

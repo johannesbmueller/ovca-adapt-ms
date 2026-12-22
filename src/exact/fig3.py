@@ -26,7 +26,8 @@ import warnings
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 import config  # noqa: E402
 
-import numpy as np  # noqa: E402
+import numpy as np
+import pandas as pd  # noqa: E402
 import fitz  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
@@ -341,7 +342,9 @@ def panel_F(ax, data, page):
     _yticklabels(ax, page, 'F', 1)
 
     # gene labels: 7 pt italic, grey leaders, de-collided (the author hand-placed them)
-    top = pe.nlargest(12, 'abs_mean_coef')
+    # 8 per direction (co-author request 2026-12-22: more labels on both classes)
+    top = pd.concat([pe[pe.mean_coef < 0].nlargest(8, 'abs_mean_coef'),
+                     pe[pe.mean_coef >= 0].nlargest(8, 'abs_mean_coef')])
     texts = []
     for _, r in top.iterrows():
         right = r['usage_pct'] > 60                    # crowded right edge: label to the left

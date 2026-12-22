@@ -1,6 +1,8 @@
-"""Figure 4, drawn at final size to match the curated Illustrator file.
+"""Figure 5 (O-RADS integration), drawn at final size to match the curated Illustrator file.
 
-Replica of `manuscript/figures/Figure4.ai` (final artboard = page index 3, 533.9 x 781.5
+The module keeps its old name: this was Figure 4 until the case-mix figure was placed before
+it on 2026-12-22. Replica of the curated Illustrator file `manuscript/figures/Figure4.ai`
+(named for its earlier number; final artboard = page index 3, 533.9 x 781.5
 pt). Every axes rectangle, tick (position, length, width), tick-label and axis-label
 position, font size, marker diameter/outline, bar/histogram style, reference line (width,
 dash, alpha), legend glyph and annotation position was measured from the .ai with
@@ -13,14 +15,14 @@ caches, through the same loaders `src/fig04_orads_integration.py` uses:
   nbutils.fig4_epithelial_inputs F, G     (paper analysis only)
 
 OVCA_VARIANT="noMtO" | "covfilt" behaves like fig04_orads_integration.py: noMtO reads the
-noMtO caches, every variant writes Figure4_<suffix>, and panels F/G are left empty in the
+noMtO caches, every variant writes Figure5_<suffix>, and panels F/G are left empty in the
 variants (there is no histology-resolved cache for them).
 
 Deliberate deviation from the .ai: in panel F the "1.0" x tick (and its label) sat 3.2 pt
 right of x = 1.0 in the curated file (at x = 1.02, where the hand-extended spine ends).
 It is drawn at the true x = 1.0 here; set F_TICK1_AT_SPINE_END = True to copy the artwork.
 
-Writes config.MANUSCRIPT/figures_updated/Figure4[_suffix].{pdf,png}
+Writes config.FIGURES_OUT/Figure5[_suffix].{pdf,png}
 
 Run:  PYTHONIOENCODING=utf-8 python src/exact/fig4.py
 """
@@ -173,7 +175,7 @@ def overlay(page):
 def variant_info(variant=None):
     v = (os.environ.get('OVCA_VARIANT', '') if variant is None else variant).strip()
     suffix = VARIANTS[v]['suffix'] if v in VARIANTS else ''
-    return suffix, (f'Figure4_{suffix}' if suffix else 'Figure4')
+    return suffix, (f'Figure5_{suffix}' if suffix else 'Figure5')   # Figure 4 before 2026-12-22
 
 
 def load_data(variant=None):

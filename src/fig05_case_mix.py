@@ -1,20 +1,17 @@
-"""Figure 5 -- case mix explains the between-cohort differences in discrimination.
+"""Figure 4 -- case mix explains the between-cohort differences in discrimination.
 
-  A  malignant case mix per internal validation cohort (share of histological strata)
-  B  benign case mix per internal validation cohort
-  C  discrimination per stratum: each malignant stratum against all benign masses, and each
+  A  per-cohort AUC for all cases vs epithelial ovarian cancer against all benign masses,
+     with DerSimonian-Laird random-effects summary and I2
+  B  discrimination per stratum: each malignant stratum against all benign masses, and each
      benign stratum against all malignant masses; only pairs from the SAME cohort enter, so
      between-cohort score offsets never contribute (95% CI: 2000 bootstraps within cohort
      and class)
-  D  predicted probability of malignancy (ADAPT-MS Basic) by stratum, Val1-Val4 pooled
-  E  per-cohort AUC for all cases vs epithelial ovarian cancer against all benign masses,
-     with DerSimonian-Laird random-effects summary and I2
-  F  observed AUC vs AUC standardised to the pooled Val1-Val4 case mix (each cohort's own
-     stratum-pair AUCs; pairs missing in a cohort are borrowed from the other cohorts)
+  C  predicted probability of malignancy (ADAPT-MS classifier) by stratum, Val1-Val4 pooled
+
+Also draws Supplementary Figure S6 F-G: the malignant and benign case mix per internal
+validation cohort (share of histological strata).
 
 ValRP has no histological subcategories and cannot be stratified; it is not shown.
-(Calibration panels were tried here as G-H on 2026-12-17 and returned to Supplementary Figure
-S12 when the sequential recalibration was demoted to the supplement.)
 
 Strata
   malignant  epithelial FIGO I-II | epithelial FIGO III-IV | metastasis to the ovary |
@@ -23,10 +20,11 @@ Strata
   benign     imaging only (no surgery) | endometriosis | non-epithelial | epithelial |
              extraovarian / other
 
-Classifier: ADAPT-MS Basic (config.CACHES/ADAPT_MS_EN_Basic_results.pkl), the headline model.
-Writes  config.PANELS/Figure5/{A..F}_*.{svg,pdf,png}
-        config.FIGURES_OUT/Figure5.{pdf,png}
-        config.CACHES/figure5_casemix_{strata,stratum_auc,heterogeneity,standardised}.tsv
+Classifier: the ADAPT-MS classifier (Basic mode; config.CACHES/ADAPT_MS_EN_Basic_results.pkl).
+Writes  config.PANELS/Figure4/{A..C}_*.{svg,pdf,png}, config.PANELS/SupplFigureS06/{F,G}_*
+        config.FIGURES_OUT/Figure4.{pdf,png}
+        config.CACHES/figure5_casemix_{strata,stratum_auc,heterogeneity}.tsv
+        (cache names kept from when this was Figure 5)
 """
 import os
 import pickle
@@ -40,7 +38,6 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
-from sklearn.metrics import roc_auc_score  # noqa: E402
 
 from utils.paper_utils import (set_lancet_style, save_panel, load_validation_metadata,  # noqa: E402
                                delong_auc_var, random_effects_auc, COHORT_COLORS,
@@ -51,7 +48,7 @@ set_lancet_style()
 plt.rcParams.update({'font.family': 'Arial', 'font.size': 7, 'axes.labelsize': 8,
                      'axes.linewidth': 0.8, 'pdf.fonttype': 42, 'svg.fonttype': 'none'})
 
-FIG = 'Figure5'
+FIG = 'Figure4'
 COH = ['Val1', 'Val2', 'Val3', 'Val4']
 TREATED = ['Surgery - interval', 'NACT - On chemotherapy', 'Adjuvant chemotherapy',
            'Surveillance - Recurrence', 'Recurrence - on chemotherapy']
@@ -175,31 +172,6 @@ for name, keep in (('all', None), ('epithelial', EPI)):
     re = random_effects_auc([per[c]['auc'] for c in COH], [per[c]['var'] for c in COH])
     HET[name] = (per, re)
 
-# standardisation to the pooled case mix
-P = pair_table(D)
-pool_w = D[D.y == 1].stratum.value_counts(normalize=True)
-pool_v = D[D.y == 0].stratum.value_counts(normalize=True)
-
-
-def auc_tab(sub):
-    g = sub.groupby(['mal', 'ben'])[['wins', 'n']].sum()
-    return g.wins / g.n
-
-
-allp = auc_tab(P)
-STD = []
-for c in COH:
-    own, oth = auc_tab(P[P.cohort == c]), auc_tab(P[P.cohort != c])
-
-    def get(i, j):
-        for t in (own, oth, allp):
-            if (i, j) in t.index:
-                return t[(i, j)]
-        return np.nan
-    std = sum(pool_w[i] * pool_v[j] * get(i, j) for i in pool_w.index for j in pool_v.index)
-    g = D[D.cohort == c]
-    STD.append(dict(cohort=c, observed=roc_auc_score(g.y, g.s), standardised=std))
-STD = pd.DataFrame(STD)
 
 counts = D.groupby(['cohort', 'y', 'stratum']).size().unstack('cohort').fillna(0).astype(int)
 counts.to_csv(config.CACHES / 'figure5_casemix_strata.tsv', sep='\t')
@@ -210,8 +182,6 @@ pd.DataFrame([dict(subset=k, cohort=c, **v) for k, (per, _) in HET.items() for c
                    I2=re['I2']) for k, (_, re) in HET.items()]) \
     .to_csv(config.CACHES / 'figure5_casemix_heterogeneity.tsv', sep='\t', index=False,
             float_format='%.4f')
-STD.to_csv(config.CACHES / 'figure5_casemix_standardised.tsv', sep='\t', index=False,
-           float_format='%.4f')
 
 
 # ---------------------------------------------------------------------------
@@ -325,13 +295,13 @@ def draw_forest(ax):
             q = per[c]
             ax.hlines(yv, q['lo'], q['hi'], color=col, lw=1.0)
             ax.plot(q['auc'], yv, mk, ms=4, color=col, mec='white', mew=0.4)
-            ax.text(1.005, yv, f"{q['auc']:.2f}", va='center', fontsize=5.5,
+            ax.text(1.04, yv, f"{q['auc']:.2f}", va='center', fontsize=5.5,
                     transform=ax.get_yaxis_transform())
             ys_all.append(yv); labels.append(f'{c} {q["n_mal"]}/{q["n_ben"]}')
             yv -= 1
         ax.fill([re['lo'], re['auc'], min(re['hi'], 1.0), re['auc']],
                 [yv, yv + 0.32, yv, yv - 0.32], color=col, lw=0)
-        ax.text(1.005, yv, f"{re['auc']:.3f}\nI²={re['I2']:.0f}%", va='center', fontsize=5.5,
+        ax.text(1.04, yv, f"{re['auc']:.3f}\nI²={re['I2']:.0f}%", va='center', fontsize=5.5,
                 fontweight='bold', transform=ax.get_yaxis_transform(), linespacing=0.95)
         ys_all.append(yv); labels.append('Summary' + (', all' if name == 'all' else ', epith.'))
         yv -= 1.6
@@ -348,89 +318,51 @@ def draw_forest(ax):
         ax.spines[sp].set_visible(False)
 
 
-def draw_standardised(ax):
-    ys = np.arange(len(COH))[::-1]
-    for yv, (_, r) in zip(ys, STD.iterrows()):
-        ax.plot([r.observed, r.standardised], [yv, yv], color='#bbbbbb', lw=1.0, zorder=1)
-        ax.plot(r.observed, yv, 'o', ms=4.5, color=COHORT_COLORS[r.cohort], mec='white',
-                mew=0.4, zorder=2)
-        ax.plot(r.standardised, yv, 'D', ms=4, mfc='white', mec=COHORT_COLORS[r.cohort],
-                mew=1.0, zorder=3)
-    ax.set_yticks(ys)
-    ax.set_yticklabels(COH, fontsize=6)
-    ax.set_xlim(0.6, 1.0)
-    ax.set_xlabel('AUC')
-    ax.text(0.03, 0.02, f'SD across cohorts\nobserved {STD.observed.std():.3f}\n'
-            f'standardised {STD.standardised.std():.3f}', transform=ax.transAxes, fontsize=5.5,
-            va='bottom', linespacing=1.0)
-    ax.legend(handles=[plt.Line2D([], [], color='#555555', marker='o', lw=0, ms=4, label='Observed'),
-                       plt.Line2D([], [], color='#555555', marker='D', mfc='white', lw=0, ms=4,
-                                  label='Pooled case mix')],
-              frameon=False, fontsize=5.5, loc='lower left', bbox_to_anchor=(-0.05, 1.0),
-              ncol=1, borderaxespad=0.1, handlelength=1.0)
-    ax.set_ylim(-1.6, len(COH) - 0.5)
-    for sp in ('top', 'right'):
-        ax.spines[sp].set_visible(False)
+SPECS = [('A', 'forest_all_vs_epithelial', None, draw_forest),
+         ('B', 'stratum_auc', None, draw_stratum_auc),
+         ('C', 'score_by_stratum', None, draw_scores)]
+# Case-mix bars: Supplementary Figure S6 F-G (author request 2026-12-22).
+SUPPL = [('F', 'malignant_case_mix', (2.6, 1.9), draw_mal_mix),
+         ('G', 'benign_case_mix', (2.6, 1.9), draw_ben_mix)]
 
-
-SPECS = [('A', 'malignant_case_mix', (2.6, 1.9), draw_mal_mix),
-         ('B', 'benign_case_mix', (2.6, 1.9), draw_ben_mix),
-         ('C', 'stratum_auc', None, draw_stratum_auc),
-         ('D', 'score_by_stratum', None, draw_scores),
-         ('E', 'forest_all_vs_epithelial', None, draw_forest),
-         ('F', 'casemix_standardised_auc', None, draw_standardised)]
-
-# C-F sit in ONE row (author request 2026-12-17): identical axes height and a common x-axis
-# baseline. Geometry in inches: (left edge of the axes on the page, axes width).
+# One row, identical axes height. Geometry in inches: (left edge of the axes, axes width).
 W = 183 / 25.4
-ROW_H, ROW_Y = 1.85, 1.15           # axes height; bottom of the axes above the page bottom
-ROW = {'C': (1.32, 0.74), 'D': (2.80, 1.28), 'E': (4.88, 0.74), 'F': (6.32, 0.74)}
+ROW_H, ROW_Y = 1.85, 1.15
+ROW = {'A': (0.80, 1.25), 'B': (3.62, 0.90), 'C': (5.12, 1.90)}
 PAD = (1.40, 0.55, 0.45, 1.15)      # panel files: room left, top, right, bottom (inches)
 for letter, name, size, fn in SPECS:
-    if size is None:                 # fixed axes box so the panels align 1:1 in Illustrator
-        w = ROW[letter][1]
-        fig = plt.figure(figsize=(PAD[0] + w + PAD[2], PAD[3] + ROW_H + PAD[1]))
-        fig.add_axes([PAD[0] / fig.get_figwidth(), PAD[3] / fig.get_figheight(),
-                      w / fig.get_figwidth(), ROW_H / fig.get_figheight()])
-        fn(fig.axes[0])
-        fig.axes[0].tick_params(labelsize=6)
-        fig.axes[0].xaxis.label.set_size(7); fig.axes[0].yaxis.label.set_size(7)
-    else:
-        fig, ax = plt.subplots(figsize=size)
-        fn(ax)
-        fig.tight_layout()
+    w = ROW[letter][1]
+    fig = plt.figure(figsize=(PAD[0] + w + PAD[2], PAD[3] + ROW_H + PAD[1]))
+    fig.add_axes([PAD[0] / fig.get_figwidth(), PAD[3] / fig.get_figheight(),
+                  w / fig.get_figwidth(), ROW_H / fig.get_figheight()])
+    fn(fig.axes[0])
+    fig.axes[0].tick_params(labelsize=6)
+    fig.axes[0].xaxis.label.set_size(7); fig.axes[0].yaxis.label.set_size(7)
     save_panel(fig, FIG, letter, name)
-print(f'panels -> {config.PANELS / FIG}')
+for letter, name, size, fn in SUPPL:
+    fig, ax = plt.subplots(figsize=size)
+    fn(ax)
+    fig.tight_layout()
+    save_panel(fig, 'SupplFigureS06', letter, name)
+print(f'panels -> {config.rel(config.PANELS / FIG)}')
 
 # ---------------------------------------------------------------------------
 # assembled page (183 mm wide) -- a layout proposal; the paper figure is assembled by hand.
-# Row 1: A, B (case-mix bars). Row 2: C-F with a shared x-axis baseline.
 # ---------------------------------------------------------------------------
-H = 6.35
+H = 3.45
 fig = plt.figure(figsize=(W, H))
-g1 = fig.add_gridspec(1, 2, left=0.08, right=0.95, top=1 - 0.62 / H, bottom=1 - 2.05 / H,
-                      wspace=0.35)
-axes = {'A': fig.add_subplot(g1[0, 0]), 'B': fig.add_subplot(g1[0, 1])}
-for letter, (x0, w) in ROW.items():
-    axes[letter] = fig.add_axes([x0 / W, ROW_Y / H, w / W, ROW_H / H])
+axes = {k: fig.add_axes([x0 / W, ROW_Y / H, w / W, ROW_H / H]) for k, (x0, w) in ROW.items()}
 for letter, name, size, fn in SPECS:
     fn(axes[letter])
-    if size is None:
-        axes[letter].tick_params(labelsize=6)
-        axes[letter].xaxis.label.set_size(7); axes[letter].yaxis.label.set_size(7)
-for letter, ax in axes.items():
-    bb = ax.get_position()
-    if letter in 'AB':
-        x, y = bb.x0 - 0.06, bb.y1 + 0.40 / H
-    else:                            # row 2: letters on one line above the row
-        x = {'C': 0.03, 'D': 2.40 / W, 'E': 4.02 / W, 'F': 5.98 / W}[letter]
-        y = (ROW_Y + ROW_H + 0.45) / H
-    fig.text(x, y, letter, fontsize=9, fontweight='bold', ha='left', va='bottom')
-out = config.FIGURES_OUT / 'Figure5'
+    axes[letter].tick_params(labelsize=6)
+    axes[letter].xaxis.label.set_size(7); axes[letter].yaxis.label.set_size(7)
+for letter, x in {'A': 0.03, 'B': 2.30 / W, 'C': 4.72 / W}.items():
+    fig.text(x, (H - 0.08) / H, letter, fontsize=9, fontweight='bold', ha='left', va='top')
+out = config.FIGURES_OUT / 'Figure4'
 out.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(out.with_suffix('.pdf'))
 fig.savefig(out.with_suffix('.png'), dpi=300)
-print(f'page -> {out}.pdf/.png')
+print(f'page -> {config.rel(out)}.pdf/.png')
 
 pd.set_option('display.width', 200)
 print(counts.to_string())
@@ -438,4 +370,3 @@ print(SA.round(3).to_string(index=False))
 for k, (per, re) in HET.items():
     print(k, {c: round(v['auc'], 3) for c, v in per.items()},
           'RE %.3f [%.3f-%.3f] I2 %.0f' % (re['auc'], re['lo'], re['hi'], re['I2']))
-print(STD.round(3).to_string(index=False))

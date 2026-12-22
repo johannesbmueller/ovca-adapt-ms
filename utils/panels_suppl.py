@@ -5,8 +5,8 @@ inputs and returns a `matplotlib.figure.Figure`, so both a `src/figS*.py` genera
 notebook cell are one call per panel and cannot draw different things.
 
 Inputs come from `utils/nbutils.py` (`figS1_pca`, `figS2_inputs`, `figS3_enrichment`,
-`figS5_topn`, `figS8_inputs`, `figS9_inputs`, `figS10_inputs`, `figS11_inputs`,
-`figS6_inputs`, `figS7_inputs`). Nothing here reads a file.
+`figS7_topn`, `figS8_inputs`, `figS11_inputs`, `figS11_orads_inputs`, `figS6_inputs`,
+`figS9_inputs`, `figS10_inputs`). Nothing here reads a file.
 
 The S4 builders are the exception: they are driven straight from `metadata_significance`,
 `coexpression_graph` and the confounding table rather than one `figS4_inputs` call, because
@@ -153,146 +153,37 @@ class PCAPanels:
 
 
 # ---------------------------------------------------------------------------
-# Supplementary Figure S5 — feature-count sensitivity
+# Supplementary Figure S7 — feature-count sensitivity
 # ---------------------------------------------------------------------------
+# The panels themselves are drawn by the page builder `src/exact/figS07.py` (`_metric`,
+# `_roc`), which both `src/figS07_feature_count.py` and the notebook call; only the legend
+# used for the stand-alone panels lives here.
 
-S5_MODE_TITLES = {"basic": "Basic (non-sequential)", "oracle": "Oracle (sequential)"}
-S5_METRIC_PRETTY = {"AUC": "AUC", "Sens": "Sensitivity", "Spec": "Specificity",
-                    "PPV": "PPV", "NPV": "NPV"}
-S5_METRIC_YLIM = {"AUC": (0.55, 0.90), "Sens": (0.0, 1.05), "Spec": (0.0, 1.05),
-                  "PPV": (0.0, 1.05), "NPV": (0.0, 1.05)}
+S7_DISC_COLOR = "#7f7f7f"     # discovery 5-fold CV curve (dashed), as in exact/figS07.py
 
 
-def figS5_legend_handles(cohorts):
-    """Cohort colours plus the black mean line — the legend all S5 panels share."""
+def figS7_legend_handles(cohorts, discovery=False):
+    """Cohort colours, the black validation mean and (optionally) the discovery-CV curve."""
     from matplotlib.lines import Line2D
     handles = [Line2D([], [], color=COHORT_COLORS.get(c, "#888"), marker="o", label=c,
                       lw=1.4, markersize=4) for c in cohorts]
-    handles.append(Line2D([], [], color="black", marker="o", label="Mean", lw=2.0,
-                          markersize=4.5))
+    handles.append(Line2D([], [], color="black", marker="o", label="Validation mean",
+                          lw=2.0, markersize=4.5))
+    if discovery:
+        handles.append(Line2D([], [], color=S7_DISC_COLOR, marker="s", ls="--",
+                              label="Discovery 5-fold CV", lw=1.8, markersize=4))
     return handles
 
 
-def figS5_metric(data, mode, metric, letter, cohorts, topn_grid, handles=None):
-    """Panels A-J — one metric against feature count, for one configuration.
-
-    In the composite the metrics are rows and the two configurations are columns, so the
-    letters run A/B = AUC, C/D = sensitivity, E/F = specificity, G/H = PPV, I/J = NPV.
-    """
-    fig, ax = plt.subplots(figsize=(3.0, 3.2))
-
-    for cohort in cohorts:
-        ax.plot(topn_grid, data[mode][cohort][metric], "o-",
-                color=COHORT_COLORS.get(cohort, "#888888"), lw=1.4, markersize=3.5,
-                label=cohort, alpha=0.85)
-    ax.plot(topn_grid, data[mode]["Mean"][metric], "o-", color="black", lw=2.0,
-            markersize=4.5, label="Mean")
-
-    if metric == "AUC":
-        mean_vals = np.array(data[mode]["Mean"]["AUC"])
-        best = int(np.nanargmax(mean_vals))
-        ax.axvline(topn_grid[best], color="#888888", ls=":", lw=0.8, alpha=0.7)
-        # anchored to the axes, not to the point: near the top of the grid a point-anchored
-        # annotation sits on the curve and clips at the right edge
-        ax.text(0.97, 0.04,
-                f"best topn={topn_grid[best]}" + chr(10) + f"AUC={mean_vals[best]:.3f}",
-                transform=ax.transAxes, fontsize=6.5, color="#444", ha="right",
-                va="bottom")
-
-    ax.set_title(f"{S5_METRIC_PRETTY[metric]} - {S5_MODE_TITLES[mode]}", fontsize=9)
-    ax.set_ylabel(S5_METRIC_PRETTY[metric], fontsize=9, fontweight="bold")
-    ax.set_xlabel("topn (per-split top features)", fontsize=8)
-    ax.set_xscale("log")
-    ax.set_xticks(topn_grid)
-    ax.set_xticklabels([str(t) for t in topn_grid], fontsize=6.5, rotation=45,
-                       ha="right")
-    ax.set_ylim(*S5_METRIC_YLIM[metric])
-    ax.tick_params(axis="y", labelsize=7)
-    ax.grid(True, alpha=0.3, lw=0.4)
-    add_panel_label(ax, letter, x=-0.22, y=1.06, fontsize=10)
-
-    fig.tight_layout(rect=[0, 0.14, 1, 1])
-    if handles:
-        fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False,
-                   fontsize=7, bbox_to_anchor=(0.5, 0.0))
-    return fig
-
-
-def figS5_roc(caches, mode, letter, cohorts, topn_grid, verbose=True):
-    """Panels K and L — pooled-validation ROC per feature count.
-
-    One curve per topn setting, so the whole curve and not only the AUC is visible. Reads
-    the committed pooled-score table when present, else the per-topn pickles.
-    """
-    import pickle
-    from sklearn.metrics import roc_auc_score, roc_curve
-    from utils.nbutils import prediction_source
-
-    src, kind = prediction_source(caches)
-    cmap = plt.get_cmap("viridis")
-    fig, ax = plt.subplots(figsize=(3.6, 3.6))
-    ax.plot([0, 1], [0, 1], "k--", lw=0.6, alpha=0.4)
-
-    pooled = None
-    if kind == "predictions" and (src / "topn_pooled_scores.tsv").exists():
-        pooled = pd.read_csv(src / "topn_pooled_scores.tsv", sep="\t")
-        pooled = pooled[(pooled["mode"] == mode) & (pooled["cohort"].isin(cohorts))]
-
-    for i, n in enumerate(topn_grid):
-        if pooled is not None:
-            d = pooled[pooled["topn"] == n]
-            if not len(d):
-                continue
-            y, s = d["y_mal"].to_numpy(), d["p_mal"].to_numpy()
-        else:
-            f = Path(src) / f"ADAPT_MS_V2_topn{n}_{mode}_results.pkl"
-            if not f.exists():
-                continue
-            with open(f, "rb") as fh:
-                results = pickle.load(fh)["all_results"]
-            yt, yp = [], []
-            for c in cohorts:
-                if c in results:
-                    r = results[c]
-                    yt.append(1 - r["true_label_encoded"].values)   # 1 = malignant
-                    yp.append(1 - r["probability"].values)          # P(malignant)
-            if not yt:
-                continue
-            y, s = np.concatenate(yt), np.concatenate(yp)
-
-        ok = np.isfinite(y) & np.isfinite(s)
-        if len(np.unique(y[ok])) < 2:
-            continue
-        fpr, tpr, _ = roc_curve(y[ok], s[ok])
-        auc = roc_auc_score(y[ok], s[ok])
-        ax.plot(fpr, tpr, lw=1.4, color=cmap(i / max(len(topn_grid) - 1, 1)),
-                label=f"topn {n} ({auc:.3f})")
-        if verbose:
-            print(f"  topn {n:>3}: pooled AUC {auc:.3f}")
-
-    ax.set_xlim(-0.02, 1.02)
-    ax.set_ylim(-0.02, 1.02)
-    ax.set_aspect("equal")
-    ax.set_xlabel("False positive rate", fontsize=9)
-    ax.set_ylabel("True positive rate", fontsize=9)
-    ax.set_title(f"Pooled ROC by feature count{chr(10)}{S5_MODE_TITLES[mode]}", fontsize=9)
-    ax.tick_params(labelsize=8)
-    ax.legend(fontsize=6.5, frameon=False, loc="lower right", ncol=2, handlelength=1.5,
-              columnspacing=1.0, labelspacing=0.35)
-    add_panel_label(ax, letter, x=-0.14, y=1.03, fontsize=10)
-    fig.tight_layout()
-    return fig
-
-
 # ---------------------------------------------------------------------------
-# Supplementary Figure S10 — feature availability
+# Supplementary Figure S11 G — feature availability
 # ---------------------------------------------------------------------------
 
-def figS10_availability(avail, letter="A"):
-    """Panel A — feature availability per cohort.
+def figS11_availability(avail, letter="A"):
+    """Panel G — feature availability per cohort.
 
     The drawing itself lives in `paper_utils` because the
-    S10 script needs it too.
+    S11 O-RADS script needs it too.
     """
     from utils.paper_utils import plot_feature_availability
     fig, ax = plt.subplots(figsize=(4.1, 2.9))
@@ -302,10 +193,10 @@ def figS10_availability(avail, letter="A"):
 
 
 # ---------------------------------------------------------------------------
-# Supplementary Figures S9 and S10 — clinical utility
+# Supplementary Figure S11 — clinical utility
 # ---------------------------------------------------------------------------
-# S9 evaluates the proteomics-only sequential classifier on all 623 validation samples;
-# S10 evaluates proteomics + O-RADS on the 231 with an ultrasound score. The four panels
+# A-C evaluate the proteomics-only ADAPT-MS classifier on all validation samples; D-F
+# evaluate proteomics + O-RADS on the samples with an ultrasound score. The two triplets
 # are identical in construction, so they take (y, p) and a colour.
 
 def sens_spec_sweep(y, p, thresholds=None):
@@ -326,7 +217,7 @@ def sens_spec_sweep(y, p, thresholds=None):
     return thresholds, sens, spec
 
 
-def figS9_dca(y, p, letter, color=None, label="ADAPT-MS", verbose=True):
+def figS11_dca(y, p, letter, color=None, label="ADAPT-MS", verbose=True):
     """Panel A/C — decision-curve analysis against treat-all and treat-none."""
     from utils.paper_utils import decision_curve_analysis, METHOD_COLORS
     color = color or METHOD_COLORS["proteomics"]
@@ -354,7 +245,7 @@ def figS9_dca(y, p, letter, color=None, label="ADAPT-MS", verbose=True):
     return fig
 
 
-def figS9_sens_spec(y, p, letter, verbose=True):
+def figS11_sens_spec(y, p, letter, verbose=True):
     """Panel B/D — sensitivity and specificity vs threshold.
 
     Marks the default 0.5 cutoff, the Youden-optimal point, and the highest threshold
@@ -408,7 +299,7 @@ def figS9_sens_spec(y, p, letter, verbose=True):
     return fig
 
 
-def figS9_calibration(y, p, letter, color=None, label="ADAPT-MS", n_bins=10):
+def figS11_calibration(y, p, letter, color=None, label="ADAPT-MS", n_bins=10):
     """Panel C/E — predicted against observed malignancy probability."""
     from utils.paper_utils import calibration_curve, METHOD_COLORS
     color = color or METHOD_COLORS["proteomics"]
@@ -436,7 +327,7 @@ def figS9_calibration(y, p, letter, color=None, label="ADAPT-MS", n_bins=10):
     return fig
 
 
-def figS9_threshold_table(y, p, letter, thresholds=(0.30, 0.40, 0.50, 0.60, 0.70),
+def figS11_threshold_table(y, p, letter, thresholds=(0.30, 0.40, 0.50, 0.60, 0.70),
                           verbose=True):
     """Panel D/F — sensitivity, specificity, PPV, NPV and negative LR at fixed cutoffs."""
     y = np.asarray(y)
@@ -481,13 +372,13 @@ def figS9_threshold_table(y, p, letter, thresholds=(0.30, 0.40, 0.50, 0.60, 0.70
 
 
 # ---------------------------------------------------------------------------
-# Supplementary Figure S11 — confounder and subgroup robustness
+# Supplementary Figure S6 — confounder and subgroup robustness
 # ---------------------------------------------------------------------------
 # Panels A-E are forests of the AUC recomputed inside clinically defined subgroups: if the
 # classifier merely tracked a confounder, its AUC would collapse where that confounder is
 # held constant. All values come from the cached bootstrap table, so nothing is re-run.
 
-def figS11_forest(rows, letter, title):
+def figS6_forest(rows, letter, title):
     """Panels A-E — one forest of subgroup AUCs.
 
     `rows` is a list of (label, auc, lo, hi, n, colour); a NaN AUC is rendered as the
@@ -512,41 +403,6 @@ def figS11_forest(rows, letter, title):
     ax.set_title(title, fontsize=10)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    add_panel_label(ax, letter, x=-0.30, y=1.06)
-    fig.tight_layout()
-    return fig
-
-
-def figS11_stic(records, letter="F"):
-    """Panel F — the individual STIC pre-invasive cases.
-
-    All are labelled malignant despite being pre-invasive, so each bar is one hard case.
-    """
-    from utils.paper_utils import POOLED_COLORS
-    col_mal = POOLED_COLORS["Malignant"]
-
-    fig, ax = plt.subplots(figsize=(4.8, 3.4))
-    if records:
-        y_positions = np.arange(len(records))[::-1]
-        for y, rec in zip(y_positions, records):
-            ax.barh(y, rec["p_mal"], color=col_mal, alpha=0.75, edgecolor="black",
-                    linewidth=0.5)
-            ax.text(rec["p_mal"] + 0.02, y, f"{rec['p_mal']:.3f}", va="center",
-                    fontsize=7)
-        ax.set_yticks(y_positions)
-        # numbered, never named: the raw run name encodes acquisition date, plate and well
-        ax.set_yticklabels([f"STIC {k} ({r['cohort']})" for k, r in enumerate(records, 1)],
-                           fontsize=7)
-        ax.axvline(0.5, ls="--", color="black", lw=0.7, alpha=0.6)
-        ax.set_xlim(0, 1.15)
-        ax.set_xlabel("Predicted P(Malignant)", fontsize=8)
-        ax.set_title(f"STIC pre-invasive samples (n={len(records)}){chr(10)}"
-                     f"(all labelled malignant - challenging cases)", fontsize=9)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-    else:
-        ax.text(0.5, 0.5, "No STIC samples found", ha="center", va="center", fontsize=10)
-        ax.set_axis_off()
     add_panel_label(ax, letter, x=-0.30, y=1.06)
     fig.tight_layout()
     return fig
@@ -693,6 +549,54 @@ def _or_to_area(orv):
     return np.clip(orv, None, OR_CAP) * OR_SCALE
 
 
+def figS3_enrichment_all(anova, gene_dict, n_clusters=5,
+                         library="GO_Biological_Process_2023", verbose=True):
+    """Enrichr over-representation per ANOVA cluster, ALL terms (not only FDR<0.05).
+
+    Same Ward partition as Figure 2A and nbutils.figS3_enrichment; returned unfiltered so
+    a cluster with no FDR<0.05 term can still be shown (greyed, marked n.s.) in S3.
+    Sends each cluster's gene-symbol list to the Enrichr web service.
+    """
+    from scipy.cluster.hierarchy import fcluster, linkage
+    import gseapy as gp
+
+    z = anova.mean_expr_.apply(lambda x: (x - x.mean()) / x.std(), axis=1).dropna()
+    clusters = fcluster(linkage(z.values, method="ward", metric="euclidean"),
+                        t=n_clusters, criterion="maxclust")
+    frames = []
+    for cl in range(1, n_clusters + 1):
+        genes = [gene_dict.get(pg, pg) for pg, c in zip(z.index, clusters) if c == cl]
+        res = gp.enrichr(gene_list=genes, gene_sets=library, organism="human",
+                         outdir=None).results
+        res["Cluster"] = cl
+        res["Cluster_size"] = len(genes)
+        frames.append(res)
+        if verbose:
+            print(f"  cluster {cl} (n={len(genes)}): "
+                  f"{int((res['Adjusted P-value'] < 0.05).sum())} terms at FDR<0.05")
+    return pd.concat(frames, ignore_index=True)
+
+
+def figS3_select(enr_all, top_n=5, ns_n=3, fdr=0.05):
+    """Rows for the S3 bubble plot: the `top_n` FDR<`fdr` terms per cluster, and for a
+    cluster with NO significant term its `ns_n` best terms flagged `sig=False` (drawn grey
+    and labelled n.s.), so every cluster of Figure 2A appears."""
+    import re
+    rows = []
+    for cl, g in enr_all.groupby("Cluster"):
+        g = g.sort_values(["Adjusted P-value", "P-value"])
+        s = g[g["Adjusted P-value"] < fdr].head(top_n).assign(sig=True)
+        rows.append(s if len(s) else g.head(ns_n).assign(sig=False))
+    top = pd.concat(rows)
+    top["OR"] = pd.to_numeric(top.get("Odds Ratio", top.get("Combined Score", 1.0)),
+                              errors="coerce")
+    top["-log10_padj"] = -np.log10(top["Adjusted P-value"].clip(lower=1e-20))
+    top["Term_short"] = top["Term"].apply(
+        lambda t: re.sub(r"\s*\((?:GO:\d+|R-HSA-\d+|WP\d+)\)\s*$", "", str(t)).strip())
+    top.loc[~top["sig"], "Term_short"] += "  (n.s.)"
+    return top.sort_values(["Cluster", "Adjusted P-value"]).reset_index(drop=True)
+
+
 def figS3_bubble(enr_sig, top_n=5, letter="A", verbose=True):
     """Panel A — GO Biological Process over-representation per ANOVA cluster.
 
@@ -715,9 +619,15 @@ def figS3_bubble(enr_sig, top_n=5, letter="A", verbose=True):
         fig.tight_layout()
         return fig
 
-    top = (enr_sig.sort_values("Adjusted P-value").groupby("Cluster")
-           .head(top_n).copy())
-    if "Odds Ratio" in top.columns:
+    if "sig" in enr_sig.columns:          # pre-selected by figS3_select (n.s. clusters kept)
+        top = enr_sig.copy()
+    else:
+        top = (enr_sig.sort_values("Adjusted P-value").groupby("Cluster")
+               .head(top_n).copy())
+        top["sig"] = True
+    if "OR" in top.columns:
+        pass
+    elif "Odds Ratio" in top.columns:
         top["OR"] = pd.to_numeric(top["Odds Ratio"], errors="coerce")
     elif "Combined Score" in top.columns:
         top["OR"] = pd.to_numeric(top["Combined Score"], errors="coerce")
@@ -727,16 +637,22 @@ def figS3_bubble(enr_sig, top_n=5, letter="A", verbose=True):
 
     # strip the ontology accession and keep the FULL term. Truncating first (the old
     # behaviour) cut labels mid-accession and left a dangling '(GO...' on the axis.
-    top["Term_short"] = top["Term"].apply(
-        lambda t: re.sub(r"\s*\((?:GO:\d+|R-HSA-\d+|WP\d+)\)\s*$", "",
-                         str(t)).strip())
-    top = top.sort_values(["Cluster", "Adjusted P-value"])
+    if "Term_short" not in top.columns:
+        top["Term_short"] = top["Term"].apply(
+            lambda t: re.sub(r"\s*\((?:GO:\d+|R-HSA-\d+|WP\d+)\)\s*$", "",
+                             str(t)).strip())
+    top = top.sort_values(["Cluster", "Adjusted P-value"]).reset_index(drop=True)
 
     n_terms = len(top)
     fig, ax = plt.subplots(figsize=(7.0, max(4.5, n_terms * 0.25 + 1.5)))
-    sc = ax.scatter(top["Cluster"], range(n_terms), s=_or_to_area(top["OR"]),
-                    c=top["-log10_padj"], cmap=SEQUENTIAL_CMAP, edgecolors="black",
+    sig = top["sig"].astype(bool).values
+    ypos = np.arange(n_terms)
+    sc = ax.scatter(top.loc[sig, "Cluster"], ypos[sig], s=_or_to_area(top.loc[sig, "OR"]),
+                    c=top.loc[sig, "-log10_padj"], cmap=SEQUENTIAL_CMAP, edgecolors="black",
                     linewidths=0.4, alpha=0.85, zorder=3)
+    if (~sig).any():                       # cluster(s) without an FDR<0.05 term: grey
+        ax.scatter(top.loc[~sig, "Cluster"], ypos[~sig], s=_or_to_area(top.loc[~sig, "OR"]),
+                   facecolor="#d9d9d9", edgecolors="#808080", linewidths=0.4, zorder=3)
     ax.set_yticks(range(n_terms))
     ax.set_yticklabels(top["Term_short"].values, fontsize=6)
     ax.set_xlabel("ANOVA cluster", fontsize=8)
@@ -1011,11 +927,11 @@ def figS8_ca125_scatter(val, meta, cohorts, ca125_col, letter="G"):
 
 
 # ---------------------------------------------------------------------------
-# Supplementary Figures S6 and S7 — is the score driven by anything but biology?
+# Supplementary Figures S9 and S10 — is the score driven by anything but biology?
 # ---------------------------------------------------------------------------
 # Two panel kinds, shared by both figures: a continuous covariate as scatter + LOWESS with
 # a within-class Spearman rho, and a categorical one as box + swarm with Kruskal-Wallis.
-# Inputs from nbutils.figS6_inputs / figS7_inputs.
+# Inputs from nbutils.figS9_inputs / figS10_inputs.
 
 def bias_scatter(d, xcol, xlabel, cname, color, letter, log_x=False, scale=1.0,
                  figsize=(4.4, 3.4)):
@@ -1137,21 +1053,64 @@ def figS4_volcano(results, title, letter, top_n=8, fontsize=5.5):
     return fig
 
 
+# Panel C colours: distinct from each other AND from the q-value colours of panels A/B
+# (co-author comment: the old orange / brick-red pair was indistinguishable).
+FIGS4_FC_COLORS = {"n.s.": "#cccccc", "Sig. epithelial only": "#56b4e9",
+                   "Sig. non-epithelial only": "#cc79a7", "Sig. both": "#d55e00"}
+
+
 def figS4_fc_scatter(vp_epi, vp_nonepi, letter="C", top_n=10):
     """Panel C — the two lineage screens' fold changes against each other."""
-    from utils.paper_utils import plot_fc_scatter
+    from scipy import stats
+    r1 = vp_epi.results_.set_index("Protein") if hasattr(vp_epi, "results_") else vp_epi
+    r2 = vp_nonepi.results_.set_index("Protein") if hasattr(vp_nonepi, "results_") else vp_nonepi
+    common = r1.index.intersection(r2.index)
+    df = pd.DataFrame({"FC1": r1.loc[common, "FoldChange"], "FC2": r2.loc[common, "FoldChange"],
+                       "Gene": r1.loc[common, "Gene"], "q1": r1.loc[common, "qValue"],
+                       "q2": r2.loc[common, "qValue"]})
+    s1, s2 = df["q1"] < 0.05, df["q2"] < 0.05
+    df["cat"] = np.select([s1 & s2, s1, s2], ["Sig. both", "Sig. epithelial only",
+                                              "Sig. non-epithelial only"], "n.s.")
     fig, ax = plt.subplots(figsize=(3.3, 2.8))
-    plot_fc_scatter(vp_epi, vp_nonepi, ax=ax, label1="Epithelial (B vs M)",
-                    label2="Non-epithelial (B vs M)", top_n=top_n, fontsize=5.5)
+    for cat, col in FIGS4_FC_COLORS.items():
+        m = df["cat"] == cat
+        if m.any():
+            ax.scatter(df.loc[m, "FC1"], df.loc[m, "FC2"], s=6, c=col, alpha=0.7,
+                       edgecolors="0.3", linewidths=0.15, label=f"{cat} ({m.sum()})",
+                       zorder=2 if cat == "n.s." else 3)
+    lim = max(df["FC1"].abs().max(), df["FC2"].abs().max()) * 1.1
+    ax.plot([-lim, lim], [-lim, lim], "--", color="black", lw=0.5, alpha=0.4, zorder=1)
+    ax.axhline(0, ls="--", lw=0.5, color="grey", alpha=0.3)
+    ax.axvline(0, ls="--", lw=0.5, color="grey", alpha=0.3)
+    ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim)
+    r, _ = stats.pearsonr(df["FC1"], df["FC2"])
+    df["m"] = df[["FC1", "FC2"]].abs().max(axis=1)
+    texts = [ax.text(t["FC1"], t["FC2"], t["Gene"], fontsize=5.5, fontstyle="italic")
+             for _, t in df.nlargest(top_n, "m").iterrows()]
+    if HAS_ADJUST and texts:
+        adjust_text(texts, ax=ax, arrowprops=dict(arrowstyle="-", color="grey", lw=0.4))
+    ax.set_xlabel("Fold change (Epithelial (B vs M))", fontsize=7)
+    ax.set_ylabel("Fold change (Non-epithelial (B vs M))", fontsize=7)
+    ax.tick_params(labelsize=6)
+    ax.legend(title=f"r = {r:.2f}", loc="lower right", fontsize=5.5, title_fontsize=6,
+              frameon=False, handletextpad=0.3, borderpad=0.2, labelspacing=0.3)
     ax.set_title("Fold-change comparison", fontsize=8)
-    h, l = ax.get_legend_handles_labels()
-    if ax.get_legend() is not None:
-        ax.get_legend().remove()
-    ax.legend(h, l, loc="lower right", fontsize=6, frameon=False,
-              handletextpad=0.3, borderpad=0.2, labelspacing=0.3)
     add_panel_label(ax, letter, **FIG3_PANEL_LBL)
     fig.tight_layout()
     return fig
+
+
+def module_cache_path(comms, stem="figS4_coexp_module_go"):
+    """Cache file for the STRING module enrichment, keyed to the module MEMBERSHIP.
+
+    The enrichment cache is indexed by module number only, so a cache written for one
+    module set silently labels a different one; a content hash in the name prevents that.
+    Lives in config.DISCOVERY_CACHES (independent of OVCA_SET): S4 is discovery-only.
+    """
+    import hashlib
+    import config
+    key = "|".join(",".join(sorted(map(str, c))) for c in comms)
+    return Path(str(config.DISCOVERY_CACHES)) / f"{stem}_{hashlib.md5(key.encode()).hexdigest()[:10]}.json"
 
 
 def figS4_bio_box(prot_df, meta_df, protein, gene, q_epi, q_nonepi, letter="D"):

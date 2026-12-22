@@ -1,4 +1,4 @@
-"""Figure 4 -- O-RADS and single-biomarker integration with ADAPT-MS, panel by panel.
+"""Figure 5 -- O-RADS and single-biomarker integration with ADAPT-MS, panel by panel.
 
   A  ROC on the O-RADS-available subset: proteomics / proteomics + O-RADS / O-RADS only
   B  per-sample P(malignant) shift, proteomics -> proteomics + O-RADS, at the 0.5 model
@@ -39,7 +39,7 @@ Reads
   proxy_roma_predictions.tsv; discovery + validation aligned tables
 
 Writes
-  config.PANELS/Figure4/{A..G}_*.{svg,pdf,png}
+  config.PANELS/Figure5/{A..G}_*.{svg,pdf,png}
   config.CACHES/figure5_matched_summary.tsv, figure5_per_sample_predictions.tsv,
   figure5_epithelial_{summary,per_cohort}.tsv, figure4_orads_clinical_rule.tsv
 """
@@ -62,7 +62,7 @@ COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 _VARIANT = os.environ.get('OVCA_VARIANT', '').strip()
 SUFFIX = VARIANTS[_VARIANT]['suffix'] if _VARIANT in VARIANTS else ''
 TAG = f'_{SUFFIX}' if SUFFIX else ''
-FIG = f'Figure4_{SUFFIX}' if SUFFIX else 'Figure4'
+FIG = f'Figure5_{SUFFIX}' if SUFFIX else 'Figure5'   # Figure 4 before 2026-12-22
 if SUFFIX:
     print(f'ALTERNATIVE ANALYSIS: {VARIANTS[_VARIANT]["title"]}')
 
@@ -87,7 +87,7 @@ print(f'\nwrote figure5_matched_summary{TAG}.tsv and '
 # ---------------------------------------------------------------------------
 # 2. Panels
 # ---------------------------------------------------------------------------
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
 save_panel(panels.fig4_roc(f5['mm_o'], f5['colors']), FIG, 'A', 'roc_orads_subset')
 
@@ -142,4 +142,4 @@ if not SUFFIX:
         print(f"{r['method']:<24}{int(r['n_epi_strict']):>7}{r['auc_epi_strict']:>9.3f}"
               f"{r['delta_strict']:>+14.3f}")
 
-print('\nFigure 4 panels complete.')
+print('\nFigure 5 panels complete.')

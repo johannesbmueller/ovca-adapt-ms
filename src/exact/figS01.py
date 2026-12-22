@@ -10,7 +10,8 @@ Wording follows the .ai, which differs from the panel builder in two places: pla
 labelled `P01`... (metadata holds `WSR00000001`...) and acquisition time is grouped by
 MONTH (`2024-03 (n=80)`), not by the full run date.
 
-Data: same as `src/figS01_batch_qc.py` (load_discovery_data + nbutils.figS1_pca).
+Data: same as `src/figS01_batch_qc.py` (load_discovery_data restricted to the four
+diagnostic categories, n=1,022, + nbutils.figS1_pca).
 
 Writes config.MANUSCRIPT/figures_updated/Supplementary_Figure_S01.{pdf,png}
 
@@ -340,6 +341,10 @@ def load():
     from utils.paper_utils import load_discovery_data
     from utils import nbutils
     prot_df, meta_df, gene_dict = load_discovery_data()
+    # analysis set only: the four diagnostic categories (n=1,022 of 1,061 measured);
+    # high-risk / excluded / surveillance runs are never analysed and are left out here
+    keep = meta_df['Sample category'].isin(CATEGORY_ORDER)
+    prot_df, meta_df = prot_df.loc[keep], meta_df.loc[keep]
     return nbutils.figS1_pca(prot_df, meta_df, gene_dict, config.DISCOVERY_PROT_UNCORRECTED,
                              verbose=False)
 

@@ -55,6 +55,29 @@ def _label_points(ax, rows, xcol, ycol, fontsize, lw=0.4):
     return texts
 
 
+# Proteins always labelled on the Figure 2 volcanoes when present (co-author request:
+# CA-125 shown wherever it falls, OVGP1 traced from the earlier analysis).
+VOLCANO_FORCE_LABELS = {"MUC16": "MUC16 (CA-125)", "OVGP1": "OVGP1"}
+
+
+def volcano_label_rows(results, n_pos=6, n_neg=6, force=None, q=0.05):
+    """Rows to label on a volcano: the `n_pos` / `n_neg` most significant proteins on each
+    side of the fold-change axis (q < `q`), plus the `force` genes wherever they fall.
+
+    Returns a copy of the selected rows with the display text in 'Gene'. Labelling each
+    side separately keeps the side with the larger effects from taking every label.
+    """
+    force = VOLCANO_FORCE_LABELS if force is None else force
+    d = results[results["qValue"] < q]
+    pos = d[d["FoldChange"] > 0].nsmallest(n_pos, "pValue")
+    neg = d[d["FoldChange"] < 0].nsmallest(n_neg, "pValue")
+    extra = results[results["Gene"].isin(list(force))]
+    rows = pd.concat([pos, neg, extra])
+    rows = rows[~rows.index.duplicated()].copy()
+    rows["Gene"] = rows["Gene"].map(lambda g: force.get(g, g))
+    return rows
+
+
 # ---------------------------------------------------------------------------
 # Figure 2 — discovery-cohort proteome
 # ---------------------------------------------------------------------------
@@ -153,7 +176,7 @@ def fig2_volcano(results, title, letter, orientation="vertical", top_n=8,
     ax.legend(fontsize=4.5, frameon=False, loc="best", markerscale=0.8, handletextpad=0.3)
     ax.tick_params(labelsize=6)
 
-    top = df.nsmallest(top_n, "pValue")
+    top = volcano_label_rows(df, n_pos=top_n // 2 + 2, n_neg=top_n // 2 + 2)
     xcol, ycol = ("FoldChange", "-log10p") if orientation == "vertical" else ("-log10p", "FoldChange")
     _label_points(ax, top, xcol, ycol, fontsize)
 
@@ -303,7 +326,7 @@ def fig2_bcd_composite(res_mam, res_eom, merged, r_val, top_n_volcano=8, top_n_f
     axB.set_ylabel("Benign vs Malignant", fontsize=fs_lab + 1, rotation=-90, labelpad=10)
     axB.legend(fontsize=fs_leg, frameon=False, loc="upper right", markerscale=0.8,
                handletextpad=0.2, borderaxespad=0.2, labelspacing=0.25)
-    _label_points(axB, dB.nsmallest(top_n_volcano, "pValue"), "-log10p", "FoldChange", fs_gene)
+    _label_points(axB, volcano_label_rows(dB, 6, 6), "-log10p", "FoldChange", fs_gene)
 
     # --- C: MetToOv volcano, flipped, sharing D's x ----------------------------------
     dC = res_eom.copy(); dC["-log10p"] = mlog(dC)
@@ -322,7 +345,7 @@ def fig2_bcd_composite(res_mam, res_eom, merged, r_val, top_n_volcano=8, top_n_f
     axC.set_ylabel("-log10 p-value", fontsize=fs_lab)
     axC.legend(fontsize=fs_leg, frameon=False, loc="lower left", markerscale=0.8,
                handletextpad=0.2, borderaxespad=0.2, labelspacing=0.25)
-    _label_points(axC, dC.nsmallest(top_n_volcano + 4, "pValue"), "FoldChange", "-log10p", fs_gene)
+    _label_points(axC, volcano_label_rows(dC, 7, 7, force={"MUC16": "MUC16 (CA-125)"}), "FoldChange", "-log10p", fs_gene)
 
     # letters where the published figure has them (figure coordinates, pt from top-left)
     for letter, (x, y) in [("D", (0, 0)), ("B", (290, 0)), ("C", (0, 192))]:
@@ -365,7 +388,8 @@ def fig3_schematic(pdf_path, letter="A"):
                 va="center", fontsize=9, color="grey", transform=ax.transAxes)
         ax.add_patch(plt.Rectangle((0.005, 0.02), 0.99, 0.96, fill=False, ls="--",
                                    lw=0.8, color="grey", transform=ax.transAxes))
-        print(f"schematic not embedded ({exc}); placeholder drawn")
+        from pathlib import Path as _P
+        print(f"schematic not embedded ({type(exc).__name__}: {_P(pdf_path).name}); placeholder drawn")
     ax.set_xticks([]); ax.set_yticks([]); ax.set_anchor("N")
     for sp in ax.spines.values():
         sp.set_visible(False)
@@ -511,7 +535,8 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
     """Panel F — feature usage against mean per-sample ElasticNet coefficient.
 
     Point size is the absolute coefficient; a negative coefficient means the protein is
-    malignancy-associated.
+    malignancy-associated. The 8 largest |coefficients| per direction are labelled, as in the
+    published panel (`src/exact/fig3.py`).
     """
     from matplotlib.lines import Line2D
 
@@ -525,9 +550,11 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
                    c=np.where(mc < 0, col_mal, col_ben),
                    alpha=0.65, edgecolors="white", linewidth=0.3, zorder=3)
         ax.axhline(0, lw=0.5, color="grey", alpha=0.5, zorder=1)
+        top = pd.concat([panel_e[panel_e["mean_coef"] < 0].nlargest(8, "abs_mean_coef"),
+                         panel_e[panel_e["mean_coef"] >= 0].nlargest(8, "abs_mean_coef")])
         texts = [ax.text(r["usage_pct"], r["mean_coef"], r["Gene"], fontsize=5,
                          fontstyle="italic", ha="center", va="center", zorder=5)
-                 for _, r in panel_e.nlargest(12, "abs_mean_coef").iterrows()]
+                 for _, r in top.iterrows()]
         if HAS_ADJUST and texts:
             adjust_text(texts, ax=ax, expand=(1.4, 1.7), max_move=20,
                         arrowprops=dict(arrowstyle="-", color="#999999", lw=0.4))
@@ -548,7 +575,8 @@ def fig3_usage_vs_coef(panel_e, e_summary, letter="F"):
 
 
 # ---------------------------------------------------------------------------
-# Figure 4 — O-RADS and single-biomarker integration
+# Figure 5 — O-RADS and single-biomarker integration (fig4_* builders: Figure 4 before
+# 2026-12-22, when the case-mix figure was placed before it)
 # ---------------------------------------------------------------------------
 
 def fig4_roc(mm_o, colors, letter="A", verbose=True):
@@ -887,9 +915,9 @@ def fig4_matched_specificity(clin, colors, letter="D", figsize=(2.3, 1.3)):
 
 
 # ---------------------------------------------------------------------------
-# Figure 4 F/G and the standalone epithelial analysis
+# Figure 5 F/G and the standalone epithelial analysis
 # ---------------------------------------------------------------------------
-# Inputs from nbutils.fig4_epithelial_inputs. Figure 4 F and G are fig4_epi_roc and
+# Inputs from nbutils.fig4_epithelial_inputs. Figure 5 F and G are fig4_epi_roc and
 # fig4_epi_delta; the other four appear only in the standalone epithelial figure and in
 # the supplementary O-RADS clinical-utility figure (fig4_epi_composition).
 

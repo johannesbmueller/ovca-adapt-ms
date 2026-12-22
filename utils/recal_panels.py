@@ -1,5 +1,5 @@
-"""Shared drawers for the sequential-recalibration panels (Supplementary Figure S12 and
-Figure 5 G-H, recal figure set). Data are read once at import from config.CACHES.
+"""Shared drawers for the sequential site-recalibration panels (Supplementary Figure S5,
+recal figure set). Data are read once at import from config.CACHES.
 """
 import numpy as np
 import pandas as pd
@@ -48,7 +48,7 @@ def draw_offsets(ax):
     ax.set_xlabel('Samples received at the site')
     ax.set_ylabel('Site offset (logit, malignant)')
     ax.legend(frameon=False, fontsize=6, loc='upper right', handlelength=1.2, ncol=2,
-              columnspacing=0.8, bbox_to_anchor=(1.0, 0.86))
+              columnspacing=0.8, bbox_to_anchor=(1.0, 1.0))
     ax.set_ylim(top=0.95)
 
 
@@ -73,7 +73,7 @@ def _reliability(ax, y_mal, p_mal, color, label, n_bins=10, marker='o'):
 def draw_reliability(ax, df, summ, title=None):
     y = 1 - df['y_benign'].values
     _reliability(ax, y, 1 - df['p_raw'].values, C_RAW,
-                 f"Basic, raw  (Brier {_get(summ, 'Pooled', 'raw', 'Brier'):.3f})")
+                 f"ADAPT-MS, raw  (Brier {_get(summ, 'Pooled', 'raw', 'Brier'):.3f})")
     _reliability(ax, y, 1 - df['q'].values, C_CAL,
                  f"Recalibrated  (Brier {_get(summ, 'Pooled', 'recalibrated', 'Brier'):.3f})",
                  marker='s')
@@ -106,6 +106,56 @@ def draw_dumbbell(ax, col, xlabel, ref=None, xlim=None, fmt='{:.2f}'):
     ax.set_xlabel(xlabel)
 
 
+def brier_by_class():
+    """Class-wise Brier per cohort and pooled, raw vs recalibrated (from the per-sample table).
+
+    Malignant: mean (1 - P(malignant))^2 over malignant samples; benign: mean P(malignant)^2
+    over benign samples. The overall Brier is their prevalence-weighted sum.
+    """
+    rows = []
+    for c in COHORTS + ['Pooled']:
+        d = PS if c == 'Pooled' else PS[PS['cohort'] == c]
+        mal = (d['y_benign'] == 0).to_numpy()
+        for arm, col in (('raw', 'p_raw'), ('recalibrated', 'q')):
+            pm = 1 - d[col].to_numpy()                       # P(malignant)
+            rows.append(dict(cohort=c, arm=arm, n_mal=int(mal.sum()), n_ben=int((~mal).sum()),
+                             Brier=float(np.mean((pm - (mal * 1.0)) ** 2)),
+                             Brier_mal=float(np.mean((1 - pm[mal]) ** 2)),
+                             Brier_ben=float(np.mean(pm[~mal] ** 2))))
+    return pd.DataFrame(rows)
+
+
+BC = brier_by_class()
+C_MAL, C_BEN = '#D55E00', '#009E73'
+
+
+def draw_brier_by_class(ax):
+    """Panel D: Brier score split by true class, raw (circle) vs recalibrated (square)."""
+    names = COHORTS + ['Pooled']
+    ys = np.arange(len(names))[::-1].astype(float)
+    for yv, c in zip(ys, names):
+        for dy, key, colr in ((0.17, 'Brier_mal', C_MAL), (-0.17, 'Brier_ben', C_BEN)):
+            a, b = _get(BC, c, 'raw', key), _get(BC, c, 'recalibrated', key)
+            ax.plot([a, b], [yv + dy] * 2, color=colr, lw=1.0, alpha=0.7, zorder=1)
+            ax.plot(a, yv + dy, 'o', color=C_RAW, ms=3.5, mec='white', mew=0.4, zorder=2)
+            ax.plot(b, yv + dy, 's', color=C_CAL, ms=3.5, mec='white', mew=0.4, zorder=3)
+    ax.set_yticks(ys)
+    ax.set_yticklabels(names)
+    ax.get_yticklabels()[-1].set_fontweight('bold')
+    ax.set_ylim(-0.6, len(names) - 0.4)
+    ax.set_xlim(0, max(0.55, BC[['Brier_mal', 'Brier_ben']].to_numpy().max() + 0.03))
+    ax.set_xlabel('Brier score, by true class')
+    a, b = _get(BC, 'Pooled', 'raw', 'Brier'), _get(BC, 'Pooled', 'recalibrated', 'Brier')
+    ax.text(0.98, 0.99, f'overall (pooled)\n{a:.3f} \u2192 {b:.3f}', transform=ax.transAxes,
+            ha='right', va='top', fontsize=6, color='#333333')
+    h = [Line2D([], [], marker='o', ls='', color=C_RAW, ms=3.5),
+         Line2D([], [], marker='s', ls='', color=C_CAL, ms=3.5),
+         Line2D([], [], color=C_MAL, lw=1.2), Line2D([], [], color=C_BEN, lw=1.2)]
+    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated', 'malignant', 'benign'], frameon=False,
+              fontsize=6, ncol=2, loc='lower center', bbox_to_anchor=(0.5, 1.0),
+              handletextpad=0.3, columnspacing=0.8, handlelength=1.2)
+
+
 def draw_operating(ax):
     names = COHORTS + ['Pooled']
     x = np.arange(len(names))
@@ -122,7 +172,7 @@ def draw_operating(ax):
     h = [plt.Rectangle((0, 0), 1, 1, color=C_RAW), plt.Rectangle((0, 0), 1, 1, color=C_CAL),
          plt.Rectangle((0, 0), 1, 1, color='#777777'),
          plt.Rectangle((0, 0), 1, 1, color='#777777', alpha=0.45)]
-    ax.legend(h, ['Basic, raw', 'Recalibrated', 'sensitivity', 'specificity'],
+    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated', 'sensitivity', 'specificity'],
               frameon=False, fontsize=6, ncol=2, loc='upper center',
               bbox_to_anchor=(0.5, 1.22), handlelength=1.0, columnspacing=0.8)
 
@@ -130,7 +180,7 @@ def draw_operating(ax):
 def legend_dumbbell(ax):
     h = [Line2D([], [], marker='o', ls='', color=C_RAW, ms=4),
          Line2D([], [], marker='s', ls='', color=C_CAL, ms=4)]
-    ax.legend(h, ['Basic, raw', 'Recalibrated'], frameon=False, fontsize=6, ncol=2,
+    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated'], frameon=False, fontsize=6, ncol=2,
               loc='lower center', bbox_to_anchor=(0.5, 1.0), handletextpad=0.3,
               columnspacing=0.8)
 

@@ -75,7 +75,7 @@ print(f"Benign vs MetToOv  q<0.05 : {(res_eom['qValue'] < 0.05).sum()}")
 # ---------------------------------------------------------------------------
 # 3. Panels
 # ---------------------------------------------------------------------------
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
 # A: proteins in dendrogram order as columns, categories as rows; the cluster bar
 # above the heatmap carries the five ANOVA clusters used again in Suppl. Fig. S3.

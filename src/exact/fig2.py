@@ -14,7 +14,8 @@ line, box style, colour bar and legend was measured from the .ai with `utils.ais
 Only data-derived content changes: heatmap, dendrogram, cluster bar, n per category,
 protein count, points, legend counts, r, boxes. Axis limits are those of the .ai unless
 the new data fall outside them. Gene labels (which genes, where) were hand-placed in
-the .ai; here the same rule picks the genes (top-n) and adjustText places them.
+the .ai; here the most significant proteins on EACH side of the volcanoes (plus MUC16/CA-125
+and OVGP1 wherever they fall) are picked and adjustText places them.
 
 Data: same as `src/fig02_discovery_proteome.py` (paper_utils.load_discovery_data,
 AnovaPlotter, VolcanoPlotter).
@@ -37,6 +38,7 @@ from matplotlib.patches import Rectangle  # noqa: E402
 from matplotlib.ticker import FixedLocator, FuncFormatter  # noqa: E402
 
 from utils import exactfig as xf  # noqa: E402
+from utils.panels import volcano_label_rows  # noqa: E402
 
 warnings.filterwarnings('ignore')
 
@@ -134,7 +136,10 @@ PAD_Y_EXTRA = {'C': 0.4, 'H': 1.3}          # hand-nudged label columns in the .
 
 MARKERS = [('TGFBI', 'TGFBI'), ('WFDC2', 'WFDC2 (HE4)'),
            ('LRG1', 'LRG1'), ('MUC16', 'MUC16 (CA-125)')]
-TOP_B, TOP_C, TOP_D = 8, 12, 10
+# volcano labels: (n benign-up, n malignant/MetToOv-up), plus MUC16 (CA-125) and OVGP1
+TOP_B, TOP_C, TOP_D = (6, 6), (7, 7), 10
+FORCE_B = {'MUC16': 'MUC16 (CA-125)', 'OVGP1': 'OVGP1'}   # labelled wherever they fall
+FORCE_C = {'MUC16': 'MUC16 (CA-125)'}
 
 
 def _minus(s):
@@ -187,13 +192,42 @@ def _dots(ax, x, y, color, d, alpha, z=2):
                alpha=alpha, zorder=z)
 
 
-def _gene_labels(ax, rows, xcol, ycol, size):
-    """Italic gene labels next to their points (positions were hand-set in the .ai)."""
+def _gene_labels(ax, rows, xcol, ycol, size, avoid=None, ring=(), manual=None):
+    """Italic gene labels next to their points (positions were hand-set in the .ai).
+
+    `avoid`: artists (e.g. the legend texts) the labels must not be pushed onto.
+    """
     from adjustText import adjust_text
+    from matplotlib import patheffects as pe
+    from matplotlib.transforms import Bbox
+    halo = [pe.withStroke(linewidth=1.6, foreground='white')]   # readable over the dots
+    # `manual`: label -> (x, y, ha) in data units, placed by hand with a leader line
+    # (for a forced label whose point sits inside the dense n.s. cloud)
+    manual = manual or {}
+    for _, r in rows[rows['Gene'].isin(list(manual))].iterrows():
+        tx, ty, ha = manual[r['Gene']]
+        ax.annotate(r['Gene'], (r[xcol], r[ycol]), xytext=(tx, ty), fontsize=size,
+                    fontstyle='italic', color=BLACK, ha=ha, va='center', zorder=6,
+                    path_effects=halo,
+                    arrowprops=dict(arrowstyle='-', color=GREY, lw=0.3, shrinkA=1,
+                                    shrinkB=3))
+    rows_all, rows = rows, rows[~rows['Gene'].isin(list(manual))]
     texts = [ax.text(r[xcol], r[ycol], r['Gene'], fontsize=size, fontstyle='italic',
-                     color=BLACK, zorder=6) for _, r in rows.iterrows()]
+                     color=BLACK, zorder=6, path_effects=halo) for _, r in rows.iterrows()]
+    # forced labels (e.g. CA-125) may sit in the n.s. cloud: ring their point
+    rr = rows_all[rows_all['Gene'].isin(ring)]
+    if len(rr):
+        ax.scatter(rr[xcol], rr[ycol], s=(PT_D * 2.2) ** 2, facecolor='none',
+                   edgecolor=BLACK, linewidths=0.7, zorder=5)
     if texts:
+        objects = None
+        if avoid:
+            ax.figure.canvas.draw()
+            dot = 9 * ax.figure.dpi / 72            # legend dot sits left of its text
+            objects = [Bbox.from_extents(b.x0 - dot, b.y0, b.x1, b.y1)
+                       for b in (a.get_window_extent() for a in avoid)]
         adjust_text(texts, x=rows[xcol].values, y=rows[ycol].values, ax=ax,
+                    objects=objects,
                     expand=(1.2, 1.5), force_text=(0.4, 0.8), ensure_inside_axes=True,
                     iter_lim=2000,
                     arrowprops=dict(arrowstyle='-', color=GREY, lw=0.3),
@@ -203,10 +237,13 @@ def _gene_labels(ax, rows, xcol, ycol, size):
 
 def _legend(ov, spec, entries, d, alpha):
     dot_x, txt_x, ys = spec
+    out = []
     for (label, color), yb in zip(entries, ys[-len(entries):]):
         if color is not None:
             _dots(ov, [dot_x], [yb + LEG_DOT_DY], color, d, alpha, z=5)
-        ov.text(txt_x, yb, label, fontsize=FS_LEG, color=BLACK, ha='left', va='baseline')
+        out.append(ov.text(txt_x, yb, label, fontsize=FS_LEG, color=BLACK, ha='left',
+                           va='baseline'))
+    return out
 
 
 def _mlog(p):
@@ -336,9 +373,10 @@ def panel_B(ax, data, page, ov):
     _ticks(ax.xaxis, np.arange(0, 60, 5), '{:.0f}', *xlim)
     _ticks(ax.yaxis, np.arange(-1.0, 1.01, 0.25), '{:.2f}', *ylim)
     ax.tick_params(axis='y', labelleft=False)
-    _gene_labels(ax, d.nsmallest(TOP_B, 'pValue'), 'mlp', 'FoldChange', FS_GENE)
     entries = [(f'{s} (n={int((d["Significance"] == s).sum())})', c) for s, c in SIG_COL.items()]
-    _legend(ov, LEG_B, entries, LEG_D_VOL, PT_A_VOL)
+    leg = _legend(ov, LEG_B, entries, LEG_D_VOL, PT_A_VOL)
+    _gene_labels(ax, volcano_label_rows(d, *TOP_B, force=FORCE_B), 'mlp', 'FoldChange', FS_GENE, avoid=leg,
+                 ring=list(FORCE_B.values()))
 
 
 def panel_C(ax, data, page, ov):
@@ -359,9 +397,11 @@ def panel_C(ax, data, page, ov):
     _ticks(ax.yaxis, np.arange(0, 60, 5), '{:.0f}', *ylim)
     ax.tick_params(axis='x', labeltop=False, labelbottom=False)
     ax.tick_params(axis='y', pad=PAD_Y + PAD_Y_EXTRA['C'])
-    _gene_labels(ax, d.nsmallest(TOP_C, 'pValue'), 'FoldChange', 'mlp', FS_GENE_C)
     entries = [(f'{s} (n={int((d["Significance"] == s).sum())})', c) for s, c in SIG_COL.items()]
-    _legend(ov, LEG_C, entries, LEG_D_VOL, PT_A_VOL)
+    leg = _legend(ov, LEG_C, entries, LEG_D_VOL, PT_A_VOL)
+    _gene_labels(ax, volcano_label_rows(d, *TOP_C, force=FORCE_C), 'FoldChange', 'mlp', FS_GENE_C, avoid=leg,
+                 manual={'MUC16 (CA-125)': (-0.47, 0.9, 'right')},
+                 ring=list(FORCE_C.values()))
 
 
 def _box_panel(ax, page, key, df, title, seed):

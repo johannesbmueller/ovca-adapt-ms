@@ -93,7 +93,7 @@ def report(name, per, out):
 
 out = []
 print('=' * 96)
-print('FIGURE 4 — classifier configurations across the five validation cohorts')
+print('FIGURE 3 — classifier configurations across the five validation cohorts')
 print('=' * 96)
 for cfg, pkl in [(config.PRIMARY_LABEL, f'ADAPT_MS_EN_Sequential{TAG}_results.pkl'),
                  (config.SECOND_CONFIG if not TAG else

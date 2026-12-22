@@ -50,7 +50,7 @@ if s2 is None:
     print('raw DIA-NN per-sample outputs unavailable - see data/README.md')
     sys.exit(0)
 
-print(f'\nwriting panels -> {config.PANELS / FIG}')
+print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 save_panel(suppl.figS2_ids_per_sample(s2['df'], s2['order']),
            FIG, 'A', 'ids_per_sample')
 save_panel(suppl.figS2_upset(s2['top_int'], s2['keys'], s2['distinct_pg'],

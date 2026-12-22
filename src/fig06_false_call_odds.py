@@ -1,4 +1,4 @@
-"""Figure 6 - clinical characteristics of false calls (ADAPT-MS Basic).
+"""Figure 6 - clinical characteristics of false calls (ADAPT-MS classifier, Basic mode).
 
 Odds ratios for a false call at P(malignant) 0.5: (A) false positives among benign adnexal
 masses, (B) false negatives among malignant tumours; discovery out-of-fold predictions plus

@@ -1,23 +1,16 @@
 """Supplementary Figure S9, drawn at final size to match the curated Illustrator file.
 
-Replica of `manuscript/supplement/Supplementary_Figure_S09.ai` (artboard = page 1,
-493 x 748 pt): axes rectangles, ticks, tick-label / axis-label / legend positions, line
-widths, dash patterns, opacities, marker sizes and the table's cell grid were measured
-from the .ai with `utils.aispec`. Only data-derived content (curves, Youden / 95%-sens
-thresholds, calibration points and bin n, table values, the DCA y-range) comes from the
-current caches.
+Replica of the curated Illustrator file `manuscript/supplement/Supplementary_Figure_S06.ai`
+(named for its original number; artboard = page 1,
+493 x 748 pt): every axes rectangle, tick, label position, font size, marker size/alpha,
+box style, shading and reference line was measured from the .ai with `utils.aispec`.
+Only data-derived content (points, LOWESS curves, boxes, rho/p/n, per-group n and
+medians) comes from the current caches.
 
-  A  decision-curve analysis       B  sensitivity / specificity vs threshold
-  C  calibration                   D  metrics at fixed thresholds (table)
+Data: same as `src/figS09_covariate_vs_prediction.py` (nbutils.figS9_inputs on
+config.CACHES/confounding_score_per_sample.tsv).
 
-The four panel drawers are generic (geometry passed in as a dict) because
-Supplementary Figure S10 C-F repeats them at other positions -- `src/exact/figS10.py`
-imports them from here.
-
-Data: as `src/figS09_clinical_utility.py` (nbutils.figS9_inputs, Sequential, pooled over
-Val1-Val4 + ValRP).
-
-Writes config.MANUSCRIPT/figures_updated/Supplementary_Figure_S09.{pdf,png}
+Writes config.FIGURES_OUT/Supplementary_Figure_S09.{pdf,png}
 
 Run:  PYTHONIOENCODING=utf-8 python src/exact/figS09.py
 """
@@ -26,497 +19,286 @@ import sys
 import warnings
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling figS10 (merged page)
 import config  # noqa: E402
 
 import numpy as np  # noqa: E402
-from matplotlib.lines import Line2D  # noqa: E402
-from matplotlib.patches import Rectangle, FancyBboxPatch  # noqa: E402
-from matplotlib.ticker import AutoLocator, ScalarFormatter  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.patches import Rectangle  # noqa: E402
 from matplotlib.textpath import TextPath  # noqa: E402
 from matplotlib.font_manager import FontProperties  # noqa: E402
 
 from utils import exactfig as xf  # noqa: E402
 from utils import nbutils  # noqa: E402
-from utils.panels_suppl import sens_spec_sweep  # noqa: E402
-from utils.paper_utils import (decision_curve_analysis, calibration_curve,  # noqa: E402
-                               METHOD_COLORS, OKABE_ITO)
 
 warnings.filterwarnings('ignore')
 
 # ---------------------------------------------------------------------------
-# Style measured from the .ai (shared with S10)
+# Measured from the .ai (points, top-left origin)
 # ---------------------------------------------------------------------------
-AI = config.SUPPLEMENT / 'Supplementary_Figure_S09.ai'
+AI = config.SUPPLEMENT / 'Supplementary_Figure_S06.ai'
 AI_PAGE = 1
 W, H = 493.208, 748.339
-COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 
 BLACK = '#000000'
-GREY = '#808080'
-SPINE_LW, TICK_LEN, TICK_W = 0.8, 3.0, 0.8
-FS_TICK, FS_LAB, FS_LET = 7.0, 9.0, 9.0
-FS_TBL = 6.5
-VERM, BLUE = OKABE_ITO['vermillion'], OKABE_ITO['blue']      # #d55e00 / #0072b2
-GREEN, ORANGE = OKABE_ITO['green'], OKABE_ITO['orange']      # #009e73 / #e69f00
+GREY_TXT = '#444444'
+DASH_C = '#231f20'
+SHADE_C, SHADE_A = '#bcbec0', 0.27
+COL = {'Malignant': '#d55e00', 'Benign': '#009e73'}
+BOX_FILL = {'Malignant': '#ba611b', 'Benign': '#148a6a'}   # seaborn-desaturated
+BOX_EDGE = {'Malignant': '#404040', 'Benign': '#2f2f2f'}
+BOX_FILL_A, BOX_LW = 0.45, 0.9
+SPINE_LW, TICK_LEN = 0.8, 2.22
+FS_TICK, FS_LAB, FS_ANN, FS_LET = 7.0, 9.0, 7.0, 8.9
+SCAT_D, SCAT_A = 2.67, 0.55          # scatter marker diameter (pt), alpha
+STRIP_D, STRIP_A = 2.23, 0.75        # strip marker diameter (pt), alpha
+EDGE_W = 0.25
+LOWESS_LW = 1.7
+DASH = (2.96, 1.28)
+
+# Spine boxes
+RECT = {
+    'A': (32.73, 18.59, 235.94, 134.73), 'B': (280.65, 18.59, 483.86, 134.73),
+    'C': (32.73, 171.15, 235.94, 287.28), 'D': (280.65, 171.15, 483.86, 287.28),
+    'E': (32.73, 326.70, 235.94, 442.84), 'F': (280.65, 326.70, 483.86, 442.84),
+    'G': (32.73, 486.26, 235.94, 602.39), 'H': (280.65, 486.26, 483.86, 602.39),
+}
+# Grey "correct side of 0.5" shading, hand-placed rectangles in the .ai
+SHADE = {
+    'A': (32.73, 18.59, 234.85, 76.37), 'B': (280.45, 76.46, 482.57, 134.24),
+    'C': (32.73, 170.91, 234.85, 228.69), 'D': (280.45, 229.50, 482.57, 287.28),
+    'E': (32.73, 326.66, 234.85, 384.44), 'F': (280.45, 384.76, 482.57, 442.55),
+    'G': (32.95, 486.57, 235.07, 544.35), 'H': (280.45, 545.06, 482.57, 602.84),
+}
+# x-limits of the scatter panels (from the tick positions in the .ai)
+XLIM = {'A': (15.601, 90.401), 'B': (15.552, 91.449),
+        'C': (14.841, 55.759), 'D': (15.106, 58.993)}
+XTICKS = {'A': range(20, 91, 10), 'B': range(20, 91, 10),
+          'C': range(15, 56, 5), 'D': range(20, 56, 5)}
+# Baseline origins of titles, x labels, letters, y-label baseline x
+TITLE_Y = {'A': 14.1, 'B': 14.1, 'C': 166.7, 'D': 166.7,
+           'E': 319.3, 'F': 319.3, 'G': 478.8, 'H': 478.8}
+XLAB_Y = {'A': 154.6, 'B': 154.6, 'C': 307.4, 'D': 307.4,
+          'E': 462.7, 'F': 462.7, 'G': 622.3, 'H': 622.3}
+LETTER_XY = {'A': (8.3, 15.7), 'B': (256.3, 15.7), 'C': (8.3, 168.2), 'D': (256.3, 168.2),
+             'E': (8.3, 323.8), 'F': (256.3, 323.8), 'G': (8.3, 483.3), 'H': (256.3, 483.3)}
+YLAB_X = {'A': 14.5, 'C': 14.5, 'E': 14.5, 'G': 14.5,
+          'B': 262.4, 'D': 262.4, 'F': 262.4, 'H': 262.4}
+# rho / p / n block: left x and the three baselines
+STAT_XY = {'A': (38.8, (115.8, 123.4, 131.1)), 'B': (286.9, (23.9, 31.5, 39.0)),
+           'C': (197.5, (178.5, 186.3, 194.1)), 'D': (430.7, (174.0, 180.8, 187.7))}
+# categorical panels: per-group n (top) and median (bottom) baselines, median x-offset
+N_Y = {'E': 333.3, 'F': 333.3, 'G': 492.9, 'H': 492.9}
+MED_Y = {'E': 441.8, 'F': 441.8, 'G': 601.4, 'H': 601.4}
+MED_DX = {'E': 2.65, 'F': 0.60, 'G': 0.65, 'H': 0.60}
+CAT_LAB_Y = {'E': 451.4, 'F': 451.4, 'G': 610.9, 'H': 610.9}
+# category tick-label left x (hand-placed in the .ai), relative to the axes left spine
+CAT_LAB_DX = {
+    'Pre': 28.07, 'Peri/surgical': 86.37, 'Post': 162.47,
+    'White': 12.17, 'Black': 53.07, 'Declined': 90.27, 'Asian': 134.27,
+    'Other (n<5)': 168.47,
+}
 
 _FP = FontProperties(family='Arial')
-_FPB = FontProperties(family='Arial', weight='bold')
 
 
-def _w(s, size, bold=False):
+def _w(s, size):
     """Advance width of a string in Arial at `size` pt."""
-    return TextPath((0, 0), s, size=size, prop=_FPB if bold else _FP).get_extents().width
+    return TextPath((0, 0), s, size=size, prop=_FP).get_extents().width
 
 
 # ---------------------------------------------------------------------------
-# Geometry of S9 (points, top-left origin).  S10 passes its own dicts.
+# Shared drawing helpers
 # ---------------------------------------------------------------------------
-GEO = {
-    'A': dict(rect=(34.05, 21.38, 216.72, 213.14), letter=(14.13, 14.64),
-              xlab=(55.85, 236.87), ylab=(13.18, 137.61),
-              xtl_dy=9.58, ytl_dx=4.55, ytl_dy=2.5, hide_xtl=(),
-              leg_x=(169.29, 177.69), leg_y=(28.98, 37.47, 45.95), leg_tx=180.69,
-              leg_tb=(31.08, 39.57, 48.06), leg_fs=7.0),
-    'B': dict(rect=(289.78, 21.38, 472.45, 213.14), letter=(267.86, 14.64),
-              xlab=(314.1, 236.87), ylab=(268.95, 126.71),
-              xtl_dy=9.58, ytl_dx=4.48, ytl_dy=2.5,
-              t05=(373.77, 17.33),
-              youden=((2.47, 202.5), (5.48, 209.88)), sens95=((2.97, 202.5), (10.57, 209.88)),
-              leg_x=(428.02, 436.42), leg_y=(119.08, 127.72), leg_tx=439.42,
-              leg_tb=(121.18, 129.82), leg_fs=7.0),   # moved up 2026-12-17: Youden at t=0.85
-    'C': dict(rect=(34.05, 266.97, 216.72, 449.64), letter=(12.13, 262.68),
-              xlab=(67.0, 473.37), ylab=(13.18, 416.49),
-              xtl_dy=9.58, ytl_dx=5.55, ytl_dy=2.5,
-              frame=(149.44, 427.87, 213.72, 446.64),
-              leg_x=(151.84, 160.24), leg_y=(432.47, 440.95), leg_tx=163.24,
-              leg_tb=(434.57, 443.05), leg_fs=7.0),
-    'D': dict(letter=(267.86, 262.68),
-              xe=(279.78, 320.23, 350.67, 381.11, 411.56, 442.0, 472.45),
-              y0=285.44, rh=28.125, col0_dx=1.0, base_dy=1.82),
-}
-LABEL = 'ADAPT-MS'
-COLOR = METHOD_COLORS['proteomics']
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-def overlay(page):
-    """Full-page axes in page points (y down) for page-coordinate artwork."""
-    ov = page.axes(0, 0, page.w, page.h, zorder=1)
-    ov.set_xlim(0, page.w)
-    ov.set_ylim(page.h, 0)
-    ov.axis('off')
-    ov.patch.set_alpha(0)
-    return ov
-
-
-def style_axes(ax, spine_lw=SPINE_LW, tick_len=TICK_LEN, tick_w=TICK_W):
+def _style_axes(ax):
     for s in ('top', 'right'):
         ax.spines[s].set_visible(False)
     for s in ('left', 'bottom'):
-        ax.spines[s].set_linewidth(spine_lw)
+        ax.spines[s].set_linewidth(SPINE_LW)
         ax.spines[s].set_color(BLACK)
-        ax.spines[s].set_capstyle('projecting')
-    ax.tick_params(axis='both', which='major', length=tick_len, width=tick_w, color=BLACK,
-                   direction='out', labelbottom=False, labelleft=False)
+    ax.tick_params(axis='both', which='major', length=TICK_LEN, width=SPINE_LW,
+                   color=BLACK, labelcolor=BLACK, labelsize=FS_TICK, direction='out')
+    ax.tick_params(axis='y', pad=1.05)
+    ax.tick_params(axis='x', pad=0.9)
     ax.patch.set_alpha(0)
 
 
-def _px(rect, lim, v):
-    x0, _, x1, _ = rect
-    return x0 + (v - lim[0]) / (lim[1] - lim[0]) * (x1 - x0)
+def _shade(ax, page, key):
+    x0, y0, x1, y1 = SHADE[key]
+    r = Rectangle((x0 / page.w, 1 - y1 / page.h), (x1 - x0) / page.w, (y1 - y0) / page.h,
+                  transform=page.fig.transFigure, facecolor=SHADE_C, alpha=SHADE_A,
+                  edgecolor='none', zorder=0, clip_on=False)
+    ax.add_patch(r)
 
 
-def _py(rect, lim, v):
-    _, y0, _, y1 = rect
-    return y1 - (v - lim[0]) / (lim[1] - lim[0]) * (y1 - y0)
+def _dash(ax):
+    ax.axhline(0.5, ls=(0, DASH), lw=1.0, color=DASH_C, zorder=1.5)
 
 
-def _fmt_ticks(vals):
-    f = ScalarFormatter()
-    f.create_dummy_axis()
-    f.set_locs(vals)
-    return [f(v) for v in vals]
-
-
-def tick_labels(page, ax, g, xticks, yticks, xlim, ylim, color=BLACK):
-    """Tick labels at measured page positions (centred below / right-aligned left)."""
-    r = g['rect']
-    for v, s in zip(xticks, _fmt_ticks(xticks)):
-        if any(abs(v - h) < 1e-9 for h in g.get('hide_xtl', ())):
-            continue
-        page.text(_px(r, xlim, v), r[3] + g['xtl_dy'], s, size=FS_TICK, ha='center',
-                  color=color)
-    for v, s in zip(yticks, _fmt_ticks(yticks)):
-        page.text(r[0] - g['ytl_dx'], _py(r, ylim, v) + g['ytl_dy'], s, size=FS_TICK,
-                  ha='right', color=color)
-
-
-def axis_labels(page, g, xlabel, ylabel, letter):
-    page.text(*g['xlab'], xlabel, size=FS_LAB, color=BLACK)
-    page.text(*g['ylab'], ylabel, size=FS_LAB, color=BLACK, rotation=90,
-              rotation_mode='anchor')
-    page.text(*g['letter'], letter, size=FS_LET, weight='bold', color=BLACK)
-
-
-def legend(page, ov, g, entries):
-    """entries: (label, line-kwargs, marker-kwargs or None)."""
-    x0, x1 = g['leg_x']
-    for (lab, lkw, mkw), y, tb in zip(entries, g['leg_y'], g['leg_tb']):
-        ov.add_line(Line2D([x0, x1], [y, y], **lkw))
-        if mkw:
-            ov.add_line(Line2D([(x0 + x1) / 2], [y], ls='none', **mkw))
-        page.text(g['leg_tx'], tb, lab, size=g['leg_fs'], color=BLACK)
-
-
-def _auto_ticks(lo, hi):
-    loc = AutoLocator()
-    t = loc.tick_values(lo, hi)
-    return [v for v in t if lo - 1e-9 <= v <= hi + 1e-9]
+def _labels(page, key, title, xlabel):
+    x0, _, x1, _ = RECT[key]
+    _, y0, _, y1 = RECT[key]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    page.text(cx, TITLE_Y[key], title, size=FS_LAB, ha='center', color=BLACK)
+    page.text(cx, XLAB_Y[key], xlabel, size=FS_LAB, ha='center', color=BLACK)
+    page.text(YLAB_X[key], cy, 'Predicted P(malignant)', size=FS_LAB, ha='center',
+              va='baseline', rotation=90, rotation_mode='anchor', color=BLACK)
+    lx, ly = LETTER_XY[key]
+    page.text(lx, ly, key, size=FS_LET, weight='bold', color=BLACK)
 
 
 # ---------------------------------------------------------------------------
-# Panels (generic)
+# Panels
 # ---------------------------------------------------------------------------
-def panel_dca(ax, y, p, page, ov, g, letter, color=COLOR, label=LABEL):
-    style_axes(ax)
-    dca = decision_curve_analysis(y, p)
-    ax.plot(dca['threshold'], dca['nb_model'], color=color, lw=1.5)
-    ax.plot(dca['threshold'], dca['nb_treat_all'], color=GREY, lw=1.0, ls='--')
-    ax.axhline(0, color=BLACK, lw=0.5, alpha=0.3)
-    xlim = (0, 0.80)
-    ylim = (-0.05, max(dca['nb_model'].max(), dca['nb_treat_all'].max()) * 1.1)
-    ax.set_xlim(*xlim)
-    ax.set_ylim(*ylim)
-    xt = list(np.round(np.arange(0, 0.81, 0.1), 2))
-    yt = _auto_ticks(*ylim)
-    ax.set_xticks(xt)
-    ax.set_yticks(yt)
-    tick_labels(page, ax, g, xt, yt, xlim, ylim)
-    axis_labels(page, g, 'Threshold probability (malignancy risk)', 'Net benefit', letter)
-    legend(page, ov, g, [
-        (label, dict(color=color, lw=1.5), None),
-        ('Treat all', dict(color=GREY, lw=1.0, ls='--'), None),
-        ('Treat none', dict(color=BLACK, lw=0.5, alpha=0.3), None)])
-    better = dca[dca['nb_model'] > dca[['nb_treat_all', 'nb_treat_none']].max(axis=1)]
-    if len(better):
-        print(f'  [{letter}] net benefit exceeds both strategies from '
-              f"{better['threshold'].min():.2f} to {better['threshold'].max():.2f}")
+def _scatter_panel(ax, page, key, d, xcol, xlabel, cname):
+    from scipy import stats as st
+    from statsmodels.nonparametric.smoothers_lowess import lowess
+
+    d = d[[xcol, 'p_mal']].apply(pd.to_numeric, errors='coerce').dropna()
+    x, y = d[xcol].values, d['p_mal'].values
+    _style_axes(ax)
+    _shade(ax, page, key)
+    ax.scatter(x, y, s=SCAT_D ** 2, facecolor=COL[cname], edgecolor=BLACK,
+               linewidths=EDGE_W, alpha=SCAT_A, zorder=2)
+    if len(d) > 15:
+        lo = lowess(y, x, frac=0.7, return_sorted=True)
+        ax.plot(lo[:, 0], lo[:, 1], color=BLACK, lw=LOWESS_LW, zorder=3,
+                solid_capstyle='butt')
+    _dash(ax)
+    lo_, hi_ = XLIM[key]
+    if len(x) and (x.min() < lo_ or x.max() > hi_):      # new data outside the .ai range
+        pad = 0.05 * (x.max() - x.min())
+        lo_, hi_ = min(lo_, x.min() - pad), max(hi_, x.max() + pad)
+    ax.set_xlim(lo_, hi_)
+    ax.set_xticks([t for t in XTICKS[key] if lo_ <= t <= hi_])
+    ax.set_ylim(-0.03, 1.03)
+    ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
+    ax.set_yticklabels([f'{v:.1f}' for v in np.arange(0, 1.01, 0.2)])
+
+    rho, p = st.spearmanr(x, y)
+    sx, (b1, b2, b3) = STAT_XY[key]
+    for yb, s in ((b1, f'ρ = {rho:.3f}'), (b2, f'p = {p:.2g}'), (b3, f'n = {len(d)}')):
+        page.text(sx, yb, s, size=FS_ANN, color=BLACK)
+    short = xlabel.split(' (')[0]
+    _labels(page, key, f'{cname} samples  |  {short}', xlabel)
 
 
-def panel_sens_spec(ax, y, p, page, ov, g, letter):
-    style_axes(ax)
-    thr, sens, spec = sens_spec_sweep(y, p)
-    sens, spec = np.array(sens), np.array(spec)
-    ax.plot(thr, sens, color=VERM, lw=1.5)
-    ax.plot(thr, spec, color=BLUE, lw=1.5)
-    ax.axvline(0.5, color=GREY, ls='--', lw=0.8, alpha=0.6)
-    i = int(np.argmax(sens + spec - 1))
-    ax.axvline(thr[i], color=GREEN, ls=':', lw=0.8, alpha=0.8)
-    ax.plot(thr[i], sens[i], 'o', color=VERM, ms=4, mew=1.0, zorder=5)
-    ax.plot(thr[i], spec[i], 'o', color=BLUE, ms=4, mew=1.0, zorder=5)
-    hi = np.where(sens >= 0.95)[0]
-    j = hi[-1] if len(hi) else None
-    if j is not None:
-        ax.axvline(thr[j], color=ORANGE, ls=':', lw=0.8)
-    xlim, ylim = (0, 1), (0, 1.05)
-    ax.set_xlim(*xlim)
-    ax.set_ylim(*ylim)
-    t = [0, 0.2, 0.4, 0.6, 0.8, 1.0]
-    ax.set_xticks(t)
-    ax.set_yticks(t)
-    tick_labels(page, ax, g, t, t, xlim, ylim)
-    axis_labels(page, g, 'Classification threshold (P malignant)', 'Rate', letter)
+def _box_panel(ax, page, key, d, xcol, xlabel, order, cname, seed):
+    d = d[d[xcol].notna()]
+    present = [o for o in order if (d[xcol] == o).sum() > 0]
+    _style_axes(ax)
+    _shade(ax, page, key)
+    rng = np.random.default_rng(seed)
+    data = [d.loc[d[xcol] == o, 'p_mal'].dropna().values for o in present]
+    bp = ax.boxplot(data, positions=range(len(present)), widths=0.55, whis=1.5,
+                    patch_artist=True, showfliers=False, manage_ticks=False, zorder=1.8,
+                    boxprops=dict(facecolor=(0, 0, 0, 0), edgecolor=BOX_EDGE[cname],
+                                  linewidth=BOX_LW),
+                    whiskerprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW),
+                    capprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW),
+                    medianprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW))
+    from matplotlib.colors import to_rgba
+    for b in bp['boxes']:
+        b.set_facecolor(to_rgba(BOX_FILL[cname], BOX_FILL_A))
+        b.set_edgecolor(to_rgba(BOX_EDGE[cname], BOX_FILL_A))   # seaborn alpha hits the outline too
+    for c in bp['caps']:                       # seaborn caps = half the box width
+        xs = c.get_xdata()
+        m = xs.mean()
+        c.set_xdata([m - 0.1375, m + 0.1375])
+    for i, v in enumerate(data):
+        jx = i + rng.uniform(-0.28, 0.28, len(v))
+        ax.scatter(jx, v, s=STRIP_D ** 2, facecolor=COL[cname], edgecolor=BLACK,
+                   linewidths=EDGE_W, alpha=STRIP_A, zorder=2.5)
+    _dash(ax)
+    ax.set_xlim(-0.5, len(order) - 0.5)
+    ax.set_ylim(-0.12, 1.12)
+    ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
+    ax.set_yticklabels([f'{v:.1f}' for v in np.arange(0, 1.01, 0.2)])
+    ax.set_xticks([order.index(o) for o in present])
+    ax.set_xticklabels([])
 
-    r = g['rect']
-    page.text(*g['t05'], 't=0.5', size=FS_TICK, color=GREY)
-    def threshold_label(x_line, offs, top, bottom, col):
-        # curated: text to the right of the line at the measured offsets. If the new
-        # threshold would push it into the legend or past the axes, mirror it to the left.
-        (dx1, b1), (dx2, b2) = offs
-        right = x_line + max(dx1 + _w(top, FS_TICK), dx2 + _w(bottom, FS_TICK))
-        if right > g['leg_x'][0] - 2 or right > r[2]:
-            page.text(x_line - dx1, b1, top, size=FS_TICK, color=col, ha='right')
-            page.text(x_line - dx1 - (dx2 - dx1) * 0.5, b2, bottom, size=FS_TICK, color=col,
-                      ha='right')
-        else:
-            page.text(x_line + dx1, b1, top, size=FS_TICK, color=col)
-            page.text(x_line + dx2, b2, bottom, size=FS_TICK, color=col)
-
-    threshold_label(_px(r, xlim, thr[i]), g['youden'], 'Youden', f't={thr[i]:.2f}', GREEN)
-    if j is not None:
-        threshold_label(_px(r, xlim, thr[j]), g['sens95'], '95% Sens', f't={thr[j]:.2f}',
-                        ORANGE)
-    legend(page, ov, g, [('Sensitivity', dict(color=VERM, lw=1.5), None),
-                         ('Specificity', dict(color=BLUE, lw=1.5), None)])
-    print(f'  [{letter}] Youden t={thr[i]:.2f} sens={sens[i]:.3f} spec={spec[i]:.3f}'
-          + (f' | 95% sens t={thr[j]:.2f} spec={spec[j]:.3f}' if j is not None else ''))
-
-
-def calib_labels(page, g, cal, xlim, ylim):
-    """Bin-size labels ("n=..."), 7 pt grey.
-
-    The builder puts each label 5 pt right / 8 pt below the marker when the bin lies on or
-    above the diagonal, else 5 pt left / 7 pt above. The author then nudged labels by hand
-    off the curve; that is automated here: the builder's position is tried first, then
-    the other three corners, and the first one whose box clears the curve, the markers,
-    the diagonal, the legend and labels already placed wins (least overlap otherwise).
-    """
-    r = g['rect']
-    pts = [(_px(r, xlim, a), _py(r, ylim, b))
-           for a, b in zip(cal['predicted_mean'], cal['observed_freq'])]
-    # sample the polyline and the diagonal densely
-    samp = []
-    for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
-        for t in np.linspace(0, 1, 40):
-            samp.append((x0 + t * (x1 - x0), y0 + t * (y1 - y0), 0.9))
-    for t in np.linspace(0, 1, 120):
-        samp.append((r[0] + t * (r[2] - r[0]), r[3] - t * (r[3] - r[1]), 0.4))
-    for (mx, my) in pts:
-        for a in np.linspace(0, 2 * np.pi, 12, endpoint=False):
-            for rad in (1.5, 3.0):
-                samp.append((mx + rad * np.cos(a), my + rad * np.sin(a), 1.0))
-    samp = np.array(samp)
-    placed = [g['frame']]
-    CAP, DESC = 5.1, 0.3
-    for (mx, my), (_, row) in zip(pts, cal.iterrows()):
-        s = f"n={int(row['count'])}"
-        w = _w(s, FS_TICK)
-        above = row['observed_freq'] >= row['predicted_mean']
-        cands = [(5, 8, 'left'), (-5, -7, 'right'), (5, -6, 'left'), (-5, 9, 'right')]
-        if not above:
-            cands = [cands[1], cands[0], cands[3], cands[2]]
-        best = None
-        for k, (dx, dy, ha) in enumerate(cands):
-            bx0 = mx + dx - (w if ha == 'right' else 0)
-            box = (bx0 - 0.5, my + dy - CAP - 0.5, bx0 + w + 0.5, my + dy + DESC + 0.5)
-            inside = ((samp[:, 0] >= box[0]) & (samp[:, 0] <= box[2]) &
-                      (samp[:, 1] >= box[1]) & (samp[:, 1] <= box[3]))
-            score = samp[inside, 2].sum()
-            for q in placed:
-                if box[0] < q[2] and box[2] > q[0] and box[1] < q[3] and box[3] > q[1]:
-                    score += 10
-            if (box[0] < r[0] + 1 or box[2] > r[2] + 12 or box[3] > r[3] - 1
-                    or box[1] < r[1] - 2):
-                score += 10
-            score += 0.01 * k
-            if best is None or score < best[0]:
-                best = (score, dx, dy, ha, box)
-        _, dx, dy, ha, box = best
-        placed.append(box)
-        page.text(mx + dx, my + dy, s, size=FS_TICK, color=GREY, ha=ha)
+    x0, _, x1, _ = RECT[key]
+    step = (x1 - x0) / len(order)
+    for o, v in zip(present, data):
+        xc = x0 + step * (order.index(o) + 0.5)
+        s_n = f'n={len(v)}'
+        page.text(xc + 0.195 * _w(s_n, FS_ANN), N_Y[key], s_n, size=FS_ANN, ha='center',
+                  color=GREY_TXT)
+        page.text(xc + MED_DX[key], MED_Y[key], f'{np.median(v):.2f}', size=FS_ANN,
+                  ha='center', color=GREY_TXT)
+        page.text(x0 + CAT_LAB_DX.get(o, step * (order.index(o) + 0.5) - _w(o, 7) / 2),
+                  CAT_LAB_Y[key], o, size=FS_TICK, color=BLACK)
+    _labels(page, key, f'{cname} samples  |  {xlabel}', xlabel)
 
 
-def panel_calibration(ax, y, p, page, ov, g, letter, color=COLOR, label=LABEL, n_bins=10):
-    style_axes(ax)
-    cal = calibration_curve(y, p, n_bins=n_bins)
-    ax.plot([0, 1], [0, 1], color=BLACK, ls='--', lw=0.6, alpha=0.4)
-    ax.plot(cal['predicted_mean'], cal['observed_freq'], 'o-', color=color, lw=1.2, ms=5,
-            mew=1.0, clip_on=False)
-    xlim = ylim = (0, 1)
-    ax.set_xlim(*xlim)
-    ax.set_ylim(*ylim)
-    t = [0, 0.2, 0.4, 0.6, 0.8, 1.0]
-    ax.set_xticks(t)
-    ax.set_yticks(t)
-    tick_labels(page, ax, g, t, t, xlim, ylim)
-    axis_labels(page, g, 'Predicted probability (malignant)',
-                'Observed frequency (malignant)', letter)
-    r = g['rect']
-    calib_labels(page, g, cal, xlim, ylim)
-    fx0, fy0, fx1, fy1 = g['frame']
-    ov.add_patch(FancyBboxPatch((fx0, fy0), fx1 - fx0, fy1 - fy0,
-                                boxstyle='round,pad=0,rounding_size=1.2', facecolor='white',
-                                edgecolor='none', alpha=0.9, zorder=0))
-    legend(page, ov, g, [
-        ('Perfect calibration', dict(color=BLACK, lw=0.6, ls='--', alpha=0.4), None),
-        (label, dict(color=color, lw=1.2), dict(marker='o', ms=5, mew=1.0, color=color))])
+def panel_A(ax, data, page):
+    D = data['D']
+    _scatter_panel(ax, page, 'A', D[D['class'] == 'Malignant'], 'Patient age',
+                   'Patient age (years)', 'Malignant')
 
 
-def threshold_rows(y, p, thresholds=(0.30, 0.40, 0.50, 0.60, 0.70)):
-    y, p = np.asarray(y), np.asarray(p)
-    rows = []
-    for t in thresholds:
-        pred = (p >= t).astype(int)
-        tp = int(((pred == 1) & (y == 1)).sum())
-        fn = int(((pred == 0) & (y == 1)).sum())
-        tn = int(((pred == 0) & (y == 0)).sum())
-        fp = int(((pred == 1) & (y == 0)).sum())
-        sens = tp / (tp + fn) if tp + fn else 0.0
-        spec = tn / (tn + fp) if tn + fp else 0.0
-        rows.append([f'{t:.2f}', f'{sens:.3f}', f'{spec:.3f}',
-                     f'{tp / (tp + fp):.3f}' if tp + fp else '-',
-                     f'{tn / (tn + fn):.3f}' if tn + fn else '-',
-                     f'{(1 - sens) / spec:.2f}' if spec else 'inf'])
-    return rows
+def panel_B(ax, data, page):
+    D = data['D']
+    _scatter_panel(ax, page, 'B', D[D['class'] == 'Benign'], 'Patient age',
+                   'Patient age (years)', 'Benign')
 
 
-def panel_table(y, p, page, ov, g, letter):
-    rows = threshold_rows(y, p)
-    head = ['Threshold', 'Sens', 'Spec', 'PPV', 'NPV', 'NLR']
-    xe, y0, rh = g['xe'], g['y0'], g['rh']
-    for r_i, cells in enumerate([head] + rows):
-        top = y0 + r_i * rh
-        fill = '#333333' if r_i == 0 else ('#fafafa' if r_i % 2 == 0 else '#ffffff')
-        for c_i, s in enumerate(cells):
-            ov.add_patch(Rectangle((xe[c_i], top), xe[c_i + 1] - xe[c_i], rh,
-                                   facecolor=fill, edgecolor='#cccccc', lw=0.5))
-            cx = (xe[c_i] + xe[c_i + 1]) / 2 + (g['col0_dx'] if c_i == 0 else 0)
-            page.text(cx, top + rh / 2 + g['base_dy'], s, size=FS_TBL, ha='center',
-                      weight='bold' if r_i == 0 else 'normal',
-                      color="white" if r_i == 0 else BLACK)
-    page.text(*g['letter'], letter, size=FS_LET, weight='bold', color=BLACK)
-    print(f'  [{letter}] ' + ' | '.join(' '.join(r) for r in rows))
+def panel_C(ax, data, page):
+    D = data['D']
+    _scatter_panel(ax, page, 'C', D[D['class'] == 'Malignant'], 'Body mass index',
+                   'BMI (kg/m²)', 'Malignant')
 
 
-# ---------------------------------------------------------------------------
+def panel_D(ax, data, page):
+    D = data['D']
+    _scatter_panel(ax, page, 'D', D[D['class'] == 'Benign'], 'Body mass index',
+                   'BMI (kg/m²)', 'Benign')
+
+
+MENO_ORDER = ['Pre', 'Peri/surgical', 'Post']
+RACE_ORDER = ['White', 'Black', 'Declined', 'Asian', 'Other (n<5)']
+
+
+def panel_E(ax, data, page):
+    D = data['D']
+    _box_panel(ax, page, 'E', D[D['class'] == 'Malignant'], 'Meno_grp',
+               'Menopausal status', MENO_ORDER, 'Malignant', seed=5)
+
+
+def panel_F(ax, data, page):
+    D = data['D']
+    _box_panel(ax, page, 'F', D[D['class'] == 'Benign'], 'Meno_grp',
+               'Menopausal status', MENO_ORDER, 'Benign', seed=6)
+
+
+def panel_G(ax, data, page):
+    D = data['D']
+    _box_panel(ax, page, 'G', D[D['class'] == 'Malignant'], 'Race_grp', 'Race',
+               RACE_ORDER, 'Malignant', seed=7)
+
+
+def panel_H(ax, data, page):
+    D = data['D']
+    _box_panel(ax, page, 'H', D[D['class'] == 'Benign'], 'Race_grp', 'Race',
+               RACE_ORDER, 'Benign', seed=8)
+
+
+PANELS = dict(A=panel_A, B=panel_B, C=panel_C, D=panel_D,
+              E=panel_E, F=panel_F, G=panel_G, H=panel_H)
+
+
 def load():
-    return nbutils.figS9_inputs(config.CACHES, COHORTS)
+    return nbutils.figS9_inputs(config.CACHES, verbose=False)
 
 
-def panel_A(ax, data, page, ov):
-    panel_dca(ax, *data, page, ov, GEO['A'], 'A')
-
-
-def panel_B(ax, data, page, ov):
-    panel_sens_spec(ax, *data, page, ov, GEO['B'], 'B')
-
-
-def panel_C(ax, data, page, ov):
-    panel_calibration(ax, *data, page, ov, GEO['C'], 'C')
-
-
-def panel_D(ax, data, page, ov):
-    # lettered C since the calibration panel was dropped (2026-12-17); its slot stays empty
-    panel_table(*data, page, ov, GEO['D'], 'C')      # ax unused: the table is page artwork
-
-
-class Shifted:
-    """Page proxy that offsets every page-coordinate call by (dx, dy) points, so the measured
-    S9/S10 geometries can be stacked on one page without re-measuring them."""
-
-    def __init__(self, page, dx=0.0, dy=0.0):
-        self.page, self.dx, self.dy = page, dx, dy
-        self.w, self.h, self.fig = page.w, page.h, page.fig
-
-    def axes(self, x0, y0, x1, y1, **kw):
-        return self.page.axes(x0 + self.dx, y0 + self.dy, x1 + self.dx, y1 + self.dy, **kw)
-
-    def text(self, x, y, s, **kw):
-        return self.page.text(x + self.dx, y + self.dy, s, **kw)
-
-
-# Merged Supplementary Figure S9 (2026-12-17: former S9 + S10 on one page)
-#   A  decision curve, ADAPT-MS                 B  sensitivity / specificity, ADAPT-MS
-#   C  metrics at fixed thresholds, ADAPT-MS    D  same, ADAPT-MS + O-RADS
-#   E  O-RADS / CA-125 availability by cohort
-#   F  decision curve, ADAPT-MS + O-RADS        G  sensitivity / specificity, ADAPT-MS + O-RADS
-H_MERGED = 930.0
-DY_TABLE10 = 262.68 - 457.32      # S10 table letter onto the S9 table row
-DY_HEAT = 482.0 - 36.67           # S10 heatmap letter to y=482
-DY_CURVES = 706.0 - 235.66        # S10 curve-row letters to y=706
-
-
-def build(data=None, data10=None):
-    import figS10 as s10
+def build(data=None):
     data = data if data is not None else load()
-    data10 = data10 if data10 is not None else s10.load()
-    page = xf.Page(W, H_MERGED)
-    ov = overlay(page)
-    panel_A(page.axes(*GEO['A']['rect']), data, page, ov)
-    panel_B(page.axes(*GEO['B']['rect']), data, page, ov)
-    # C: the proteomics table moves into the empty left slot of the second row
-    gC = dict(GEO['D'], xe=tuple(x - 245.73 for x in GEO['D']['xe']),
-              letter=(12.13, 262.68))
-    panel_table(*data, page, ov, gC, 'C')
-    page.text(34.05, 279.0, f'ADAPT-MS (n={len(data[0])})', size=FS_TICK, weight='bold')
-    # D: proteomics + O-RADS table on the right of the same row
-    pT = Shifted(page, 0, DY_TABLE10)
-    ovT = overlay(pT)
-    gD = dict(s10.GEO['F'], letter=(267.86, 262.68 - DY_TABLE10),
-              y0=GEO['D']['y0'] - DY_TABLE10, rh=GEO['D']['rh'])   # same rows as C
-    panel_table(*data10['yp'], pT, ovT, gD, 'D')
-    pT.text(288.48, 279.0 - DY_TABLE10, f'ADAPT-MS + O-RADS (n={len(data10["yp"][0])})',
-            size=FS_TICK, weight='bold')
-    # E: availability heatmap
-    pH = Shifted(page, 0, DY_HEAT)
-    s10.panel_A(pH.axes(*s10.A_RECT), data10, pH, overlay(pH), letter='E')
-    # F, G: proteomics + O-RADS decision curve and sensitivity / specificity
-    pC = Shifted(page, 0, DY_CURVES)
-    ovC = overlay(pC)
-    gF = s10.GEO['C']
-    panel_dca(pC.axes(*gF['rect']), *data10['yp'], pC, ovC, gF, 'F', color=s10.COLOR,
-              label=s10.LABEL)
-    gG = s10.GEO['D']
-    panel_sens_spec(pC.axes(*gG['rect']), *data10['yp'], pC, ovC, gG, 'G')
-    return page
-
-
-class Scaled:
-    """Page proxy: maps a panel drawn in its measured geometry (anchor = its letter position)
-    to (ox, oy) on a new page, scaled by s (font sizes too, so the measured layout is kept).
-    w/h are large so the page-coordinate overlay never clips panels that sat low on their
-    original page."""
-
-    def __init__(self, page, s, anchor, origin):
-        self.page, self.s, self.anchor, self.origin = page, s, anchor, origin
-        self.w, self.h, self.fig = 2000.0, 2000.0, page.fig
-
-    def T(self, x, y):
-        return (self.origin[0] + self.s * (x - self.anchor[0]),
-                self.origin[1] + self.s * (y - self.anchor[1]))
-
-    def axes(self, x0, y0, x1, y1, **kw):
-        (a, b), (c, d) = self.T(x0, y0), self.T(x1, y1)
-        return self.page.axes(a, b, c, d, **kw)
-
-    def text(self, x, y, s, **kw):
-        kw['size'] = kw.get('size', 7.0) * self.s
-        return self.page.text(*self.T(x, y), s, **kw)
-
-
-# Layout 2026-12-17 (author request): three panels per row, one below.
-#   A-C  ADAPT-MS:            decision curve | sensitivity/specificity | thresholds table
-#   D-F  ADAPT-MS + O-RADS:   decision curve | sensitivity/specificity | thresholds table
-#   G    O-RADS / CA-125 availability by cohort
-S3 = 0.80
-COLX = (8.0, 192.0, 376.0)                 # letter x of the three columns (new page, pt)
-ROWY = (14.0, 206.0, 400.0)                # letter baseline of the three rows
-W3, H3 = 560.0, 575.0
-
-
-def build(data=None, data10=None):
-    import figS10 as s10
-    data = data if data is not None else load()
-    data10 = data10 if data10 is not None else s10.load()
-    page = xf.Page(W3, H3)
-    yp10 = data10['yp']
-
-    def cell(col, row, anchor):
-        return Scaled(page, S3, anchor, (COLX[col], ROWY[row]))
-
-    # row 1: ADAPT-MS
-    pa = cell(0, 0, GEO['A']['letter']); panel_dca(pa.axes(*GEO['A']['rect']), *data, pa, overlay(pa), GEO['A'], 'A')
-    pb = cell(1, 0, GEO['B']['letter']); panel_sens_spec(pb.axes(*GEO['B']['rect']), *data, pb, overlay(pb), GEO['B'], 'B')
-    pc = cell(2, 0, GEO['D']['letter']); panel_table(*data, pc, overlay(pc), GEO['D'], 'C')
-    pc.text(GEO['D']['xe'][0], GEO['D']['letter'][1] + 14, f'ADAPT-MS (n={len(data[0])})', size=FS_TICK, weight='bold')
-    # row 2: ADAPT-MS + O-RADS
-    g = s10.GEO
-    pd_ = cell(0, 1, g['C']['letter']); panel_dca(pd_.axes(*g['C']['rect']), *yp10, pd_, overlay(pd_), g['C'], 'D', color=s10.COLOR, label=s10.LABEL)
-    pe = cell(1, 1, g['D']['letter']); panel_sens_spec(pe.axes(*g['D']['rect']), *yp10, pe, overlay(pe), g['D'], 'E')
-    gF = dict(g['F'], y0=g['F']['letter'][1] + (GEO['D']['y0'] - GEO['D']['letter'][1]), rh=GEO['D']['rh'])
-    pf = cell(2, 1, gF['letter']); panel_table(*yp10, pf, overlay(pf), gF, 'F')
-    pf.text(gF['xe'][0], gF['letter'][1] + 14, f'ADAPT-MS + O-RADS (n={len(yp10[0])})', size=FS_TICK, weight='bold')
-    # row 3: availability
-    pg = Scaled(page, S3, s10.A_LETTER, (COLX[0], ROWY[2]))
-    s10.panel_A(pg.axes(*s10.A_RECT), data10, pg, overlay(pg), letter='G')
+    page = xf.Page(W, H)
+    for key, fn in PANELS.items():
+        fn(page.axes(*RECT[key]), data, page)
     return page
 
 
 def main():
-
     page = build()
     stem = page.save(config.FIGURES_OUT / 'Supplementary_Figure_S09')
     print('wrote', stem.with_suffix('.pdf'), stem.with_suffix('.png'))

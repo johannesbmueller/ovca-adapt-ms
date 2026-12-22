@@ -1,5 +1,10 @@
 """Assemble the per-panel outputs into multipanel figures laid out like the manuscript.
 
+Legacy tool of the default (pre-recal) figure set. Its layouts, keys (S05-S11), panel folders
+and output names follow the ORIGINAL numbering of the curated Illustrator artboards in
+manuscript/supplement/, not the published numbering (supplement renumbered 2026-12-17 and
+2026-12-22; see PIPELINE.md section 6). The published figures come from src/exact/.
+
 The layouts (page size and one box per panel, in pt, origin top-left) were measured from
 the author's final Illustrator artboards (panel-letter positions and content extents);
 the Illustrator files themselves are never modified. Each panel PDF is placed as vector

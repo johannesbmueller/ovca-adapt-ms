@@ -219,7 +219,7 @@ CAT1, CAT2 = "Malignant", "Benign adnexal mass"
 def cohort_summary_auc(results, cohorts):
     """DerSimonian-Laird random-effects summary of the per-cohort AUCs.
 
-    Supplementary Figure S4 compares cohorts, so this — not a pooled AUC over concatenated samples — is
+    Figure 3 compares cohorts, so this — not a pooled AUC over concatenated samples — is
     the summary estimate. Pooling inflates discrimination through between-cohort
     differences in score level and prevalence (+0.036 for the sequential configuration,
     where the pooled value exceeds every individual cohort). I² is the percentage of
@@ -239,7 +239,7 @@ def cohort_summary_auc(results, cohorts):
 
 
 def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
-    """Everything the Supplementary Figure S4 panels need: the method caches, the CA-125 subsets, the
+    """Everything the Figure 3 panels need: the method caches, the CA-125 subsets, the
     forest rows, the probability pools and the panel-E feature-usage artifacts.
 
     `suffix` selects an alternative analysis ("noMtO", "covfilt"): its caches carry that
@@ -256,12 +256,15 @@ def fig3_inputs(caches, cohorts, ca125_col, verbose=True, suffix=""):
     spec = [
         ("Oracle", f"ADAPT_MS_EN_Sequential{tag}_results.pkl", METHOD_COLORS["oracle"],
          config.PRIMARY_LABEL, config.PRIMARY_SHORT, True),
+        # recal set: the Basic-mode classifier is the paper's only one, shown as "ADAPT-MS"
         ("Basic", f"ADAPT_MS_EN_Basic{tag}_results.pkl", METHOD_COLORS["basic"],
-         "ADAPT-MS Basic", "Basic", True),
+         *((config.PRIMARY_LABEL, config.PRIMARY_SHORT) if config.FIGURE_SET == 'recal'
+           else ("ADAPT-MS Basic", "Basic")), True),
     ]
     if config.FIGURE_SET == 'recal':
-        # Recal set (2026-12-17): Figure 3 reports discrimination of ADAPT-MS Basic only; the
-        # recalibrated stream is a calibration result (Supplementary Figure S12).
+        # Recal set (2026-12-17): Figure 3 reports discrimination of the ADAPT-MS classifier
+        # (Basic mode) only; the recalibrated stream is a calibration result (Supplementary
+        # Figure S5).
         spec = [s_ for s_ in spec if s_[0] == "Basic"]
     if not suffix and not config.FIGURE_SET:
         # Two configurations from an earlier version of the analysis. They are not part of
@@ -583,7 +586,7 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True, suffix=""):
         oradso[["sample_id", "p_mal"]].rename(columns={"p_mal": "p_oradso"}),
         on="sample_id", how="left")
 
-    # 5. availability matrix (Supplementary Figure S10 A), computed with the shared paper_utils helper so the S10
+    # 5. availability matrix (Supplementary Figure S11 G), computed with the shared paper_utils helper so the S11
     # script and this notebook path cannot diverge
     from utils.paper_utils import feature_availability
     avail = feature_availability(prot_disc, meta_disc, val_prot, val_meta, cohorts,
@@ -796,10 +799,10 @@ def figS1_pca(prot_df, meta_df, gene_dict, uncorrected_path, n_neighbors=5, verb
         expression=corrected, gene_to_col=gene_to_col)
 
 
-def figS5_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
+def figS7_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
                modes=("basic", "oracle"), metrics=("AUC", "Sens", "Spec", "PPV", "NPV"),
                verbose=True):
-    """Metric-vs-feature-count values for Supplementary Figure S5.
+    """Metric-vs-feature-count values for Supplementary Figure S7.
 
     Reads the cached `ADAPT_MS_V2_topn*_{mode}` pickles and falls back to the pre-computed
     `topn_grid_metrics.tsv` for any that are missing. Returns
@@ -863,6 +866,39 @@ def figS5_topn(caches, cohorts, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200),
         for mode in modes:
             print(f"  {mode:7s}", [f"{v:.3f}" for v in data[mode]["Mean"]["AUC"]])
     return data
+
+
+def figS7_discovery_cv(caches=None, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200)):
+    """Discovery 5-fold CV of the ADAPT-MS classifier (Basic mode) per feature count (stats_discovery_cv_topn.py).
+
+    Returns dict(metric -> pooled out-of-fold values aligned to `topn_grid`, plus
+    'AUC_fold_mean' / 'AUC_fold_sd'), or None when the summary has not been computed.
+    """
+    import config
+    for d in (Path(caches) if caches is not None else None, Path(str(config.CACHES)),
+              Path(str(config.PREDICTIONS))):
+        if d is not None and (d / "discovery_cv_topn_summary.tsv").exists():
+            S = pd.read_csv(d / "discovery_cv_topn_summary.tsv", sep="\t")
+            break
+    else:
+        return None
+    P = S[S["fold"].astype(str) == "pooled"].set_index("topn")
+    out = {m: [float(P.loc[t, m]) if t in P.index else np.nan for t in topn_grid]
+           for m in ("AUC", "Sens", "Spec", "PPV", "NPV", "AUC_fold_mean", "AUC_fold_sd")}
+    out["n"] = int(P["n"].iloc[0])
+    return out
+
+
+def figS7_discovery_roc(caches=None, topn_grid=(5, 20, 50, 75, 100, 125, 150, 200)):
+    """Pooled out-of-fold (y_mal, p_mal) of the discovery CV per feature count, or None."""
+    import config
+    d = Path(caches) if caches is not None else Path(str(config.CACHES))
+    f = d / "discovery_cv_topn_predictions.tsv"
+    if not f.exists():
+        return None
+    P = pd.read_csv(f, sep="\t")
+    return {t: (P.loc[P["topn"] == t, "y_mal"].to_numpy(), P.loc[P["topn"] == t, "p_mal"].to_numpy())
+            for t in topn_grid if (P["topn"] == t).any()}
 
 
 def condensed_table1(meta_df, val_meta):
@@ -1214,8 +1250,8 @@ def compare_corrected_uncorrected(prot_df, uncorrected_path):
           f"{(a - b).abs().stack().median():.4f} log10 units")
 
 
-def figS9_inputs(caches, cohorts, verbose=True):
-    """Pooled proteomics-only predictions for Supplementary Figure S9.
+def figS11_inputs(caches, cohorts, verbose=True):
+    """Pooled proteomics-only predictions for Supplementary Figure S11 A-C.
 
     Returns (y, p) with 1 = malignant and p = P(malignant), from the committed
     predictions table when present.
@@ -1225,13 +1261,13 @@ def figS9_inputs(caches, cohorts, verbose=True):
     y, p = pooled_arrays(df)
     if verbose:
         _, kind = prediction_source(caches)
-        print(f"sequential ({kind}): {len(y)} samples, {(y == 1).sum()} malignant, "
+        print(f"ADAPT-MS ({kind}): {len(y)} samples, {(y == 1).sum()} malignant, "
               f"{(y == 0).sum()} benign | pooled AUC {roc_auc_score(y, p):.3f}")
     return y, p
 
 
-def figS10_inputs(caches, cohorts, verbose=True):
-    """Pooled proteomics + O-RADS predictions for Supplementary Figure S10.
+def figS11_orads_inputs(caches, cohorts, verbose=True):
+    """Pooled proteomics + O-RADS predictions for Supplementary Figure S11 D-F.
 
     Restricted to the samples that carry an ultrasound score, which is where the combined
     classifier applies. Returns (y, p) with 1 = malignant.
@@ -1265,11 +1301,11 @@ def figS10_inputs(caches, cohorts, verbose=True):
     return y, p
 
 
-def figS11_inputs(caches, cohorts, verbose=True):
-    """Cached subgroup AUC table plus the individual STIC predictions for S11.
+def figS6_inputs(caches, cohorts, verbose=True):
+    """Cached subgroup AUC table plus the individual STIC predictions for S6 A-E.
 
     Returns (table, subgroup_rows, stic_records) where `subgroup_rows(panel, cohort,
-    label)` looks a row up in the table and `stic_records` is rebuilt from the sequential
+    label)` looks a row up in the table and `stic_records` is rebuilt from the Basic-mode
     cache under the malignant-positive convention.
     """
     import pickle
@@ -1326,8 +1362,8 @@ def figS11_inputs(caches, cohorts, verbose=True):
     return table, get, stic
 
 
-def figS11_rows(get, cohorts, panel, tags, cohort_colors):
-    """Forest rows for one S11 subgroup panel: every (cohort, tag) present in the cache."""
+def figS6_rows(get, cohorts, panel, tags, cohort_colors):
+    """Forest rows for one S6 subgroup panel: every (cohort, tag) present in the cache."""
     rows = []
     for cohort in cohorts:
         for tag in tags:
@@ -1483,7 +1519,7 @@ def figS3_enrichment(anova, prot_df, meta_df, gene_dict, n_clusters=5, q=0.01,
 
 def fig4_epithelial_inputs(caches, cohorts=("Val1", "Val2", "Val3", "Val4"),
                            orads_cohorts=("Val1", "Val2", "Val3", "Val4"), verbose=True):
-    """Figure 4 F/G and the standalone epithelial analysis.
+    """Figure 5 F/G and the standalone epithelial analysis.
 
     An EVALUATION-SET restriction: the models are not retrained on epithelial cases, they
     are re-scored on a malignant set restricted to epithelial lineage, against the SAME
@@ -1720,8 +1756,8 @@ def figS8_inputs(caches, cohorts, aligned=None, verbose=True):
                 boot=boot, sign_of=sign_of)
 
 
-def figS6_inputs(caches, verbose=True):
-    """Supplementary Figure S6: prediction score against the raw clinical covariates.
+def figS9_inputs(caches, verbose=True):
+    """Supplementary Figure S9: prediction score against the raw clinical covariates.
 
     Within a diagnostic class the true label is CONSTANT, so any association between a
     covariate and P(malignant) is a prediction bias with respect to that covariate -- it
@@ -1868,10 +1904,10 @@ def figS6_inputs(caches, verbose=True):
                 class_adjusted=CLASS_ADJ)
 
 
-def figS7_inputs(caches, cohorts=("Val1", "Val2", "Val3", "Val4", "ValRP"), verbose=True):
-    """Supplementary Figure S7: prediction score against technical sample quality.
+def figS10_inputs(caches, cohorts=("Val1", "Val2", "Val3", "Val4", "ValRP"), verbose=True):
+    """Supplementary Figure S10: prediction score against technical sample quality.
 
-    Companion to figS6_inputs, with a technical x-axis instead of a clinical one:
+    Companion to figS9_inputs, with a technical x-axis instead of a clinical one:
 
       1. protein identifications per sample -- depth of the single-sample library search
       2. erythrocyte contamination index (haemolysis)

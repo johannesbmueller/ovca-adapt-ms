@@ -1,19 +1,29 @@
 """Supplementary Figure S6, drawn at final size to match the curated Illustrator file.
 
-Replica of `manuscript/supplement/Supplementary_Figure_S06.ai` (artboard = page 1,
-493 x 748 pt): every axes rectangle, tick, label position, font size, marker size/alpha,
-box style, shading and reference line was measured from the .ai with `utils.aispec`.
-Only data-derived content (points, LOWESS curves, boxes, rho/p/n, per-group n and
-medians) comes from the current caches.
+Five subgroup-AUC forests (A-E) and the malignant / benign case mix per internal validation
+cohort (F-G). A-E replicate the curated Illustrator file
+`manuscript/supplement/Supplementary_Figure_S11.ai` (named for its original number;
+artboard = page 1, 493 x 748 pt, upper ~450 pt used), whose F was a STIC bar panel that the
+case mix replaced. Axes rectangles, ticks, label positions, font sizes, marker/cap sizes,
+reference lines and their alphas were measured from the .ai with `utils.aispec`. Only
+data-derived content (rows, AUCs/CIs, n, case-mix counts) comes from the current caches.
 
-Data: same as `src/figS06_covariate_vs_prediction.py` (nbutils.figS6_inputs on
-config.CACHES/confounding_score_per_sample.tsv).
+Row spacing follows matplotlib's 5 % y-margin inside the fixed spine box, as in the .ai,
+so a panel with fewer rows spreads them out exactly as the curated version would.
+The x-range is 0.4-1.05 as in the .ai unless a point estimate falls below 0.4, in which
+case the lower limit is extended to the next 0.1 below it.
 
-Writes config.MANUSCRIPT/figures_updated/Supplementary_Figure_S06.{pdf,png}
+Data: same as `src/figS06_subgroups_case_mix.py` (nbutils.figS6_inputs) for A-E;
+config.CACHES/figure5_casemix_strata.tsv (written by `src/fig05_case_mix.py`) for F-G.
+
+Writes config.FIGURES_OUT/Supplementary_Figure_S06.{pdf,png}
 
 Run:  PYTHONIOENCODING=utf-8 python src/exact/figS06.py
 """
+import contextlib
+import io
 import os
+import re
 import sys
 import warnings
 
@@ -21,10 +31,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 import config  # noqa: E402
 
 import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-from matplotlib.patches import Rectangle  # noqa: E402
-from matplotlib.textpath import TextPath  # noqa: E402
-from matplotlib.font_manager import FontProperties  # noqa: E402
 
 from utils import exactfig as xf  # noqa: E402
 from utils import nbutils  # noqa: E402
@@ -34,79 +40,53 @@ warnings.filterwarnings('ignore')
 # ---------------------------------------------------------------------------
 # Measured from the .ai (points, top-left origin)
 # ---------------------------------------------------------------------------
-AI = config.SUPPLEMENT / 'Supplementary_Figure_S06.ai'
+AI = config.SUPPLEMENT / 'Supplementary_Figure_S11.ai'
 AI_PAGE = 1
-W, H = 493.208, 748.339
+W, H = 493.208, 600.0   # page cropped 2026-12-22 (was 748.339)
+COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 
 BLACK = '#000000'
-GREY_TXT = '#444444'
-DASH_C = '#231f20'
-SHADE_C, SHADE_A = '#bcbec0', 0.27
-COL = {'Malignant': '#d55e00', 'Benign': '#009e73'}
-BOX_FILL = {'Malignant': '#ba611b', 'Benign': '#148a6a'}   # seaborn-desaturated
-BOX_EDGE = {'Malignant': '#404040', 'Benign': '#2f2f2f'}
-BOX_FILL_A, BOX_LW = 0.45, 0.9
-SPINE_LW, TICK_LEN = 0.8, 2.22
-FS_TICK, FS_LAB, FS_ANN, FS_LET = 7.0, 9.0, 7.0, 8.9
-SCAT_D, SCAT_A = 2.67, 0.55          # scatter marker diameter (pt), alpha
-STRIP_D, STRIP_A = 2.23, 0.75        # strip marker diameter (pt), alpha
-EDGE_W = 0.25
-LOWESS_LW = 1.7
-DASH = (2.96, 1.28)
+GREY_N = '#444444'
+CCOL = {'Val1': '#0072b2', 'Val2': '#56b4e9', 'Val3': '#009e73', 'Val4': '#e69f00',
+        'ValRP': '#cc79a7'}
+POOLED_C, STAGE_C, STIC_C = '#222222', '#d55e00', '#888888'
+SPINE_LW, TICK_LEN = 0.8, 1.9
+FS_TICK, FS_LAB, FS_N, FS_LET = 7.0, 9.0, 5.0, 9.0
+MARKER_D, MARKER_EW, ERR_LW, CAP_LEN = 3.1, 1.0, 1.0, 2.5
+REF05 = dict(color='#808080', lw=0.6, ls=(0, (0.6, 0.99)))
+REF08 = dict(color='#222222', lw=0.6, ls=(0, (2.22, 0.96)), alpha=0.4)
+F_REF = dict(color=BLACK, lw=0.7, ls=(0, (2.59, 1.12)), alpha=0.6)
+BAR_A, BAR_EW, BAR_H = 0.75, 0.5, 0.8
 
-# Spine boxes
 RECT = {
-    'A': (32.73, 18.59, 235.94, 134.73), 'B': (280.65, 18.59, 483.86, 134.73),
-    'C': (32.73, 171.15, 235.94, 287.28), 'D': (280.65, 171.15, 483.86, 287.28),
-    'E': (32.73, 326.70, 235.94, 442.84), 'F': (280.65, 326.70, 483.86, 442.84),
-    'G': (32.73, 486.26, 235.94, 602.39), 'H': (280.65, 486.26, 483.86, 602.39),
+    'A': (71.28, 12.47, 234.56, 121.36), 'B': (319.87, 12.47, 483.15, 121.36),
+    'C': (71.28, 161.24, 234.56, 270.13), 'D': (319.87, 161.24, 483.15, 270.13),
+    'E': (71.28, 320.02, 234.56, 428.90),
+    'F': (319.87, 345.0, 455.0, 428.90), 'G': (71.28, 500.0, 206.0, 583.9),
 }
-# Grey "correct side of 0.5" shading, hand-placed rectangles in the .ai
-SHADE = {
-    'A': (32.73, 18.59, 234.85, 76.37), 'B': (280.45, 76.46, 482.57, 134.24),
-    'C': (32.73, 170.91, 234.85, 228.69), 'D': (280.45, 229.50, 482.57, 287.28),
-    'E': (32.73, 326.66, 234.85, 384.44), 'F': (280.45, 384.76, 482.57, 442.55),
-    'G': (32.95, 486.57, 235.07, 544.35), 'H': (280.45, 545.06, 482.57, 602.84),
-}
-# x-limits of the scatter panels (from the tick positions in the .ai)
-XLIM = {'A': (15.601, 90.401), 'B': (15.552, 91.449),
-        'C': (14.841, 55.759), 'D': (15.106, 58.993)}
-XTICKS = {'A': range(20, 91, 10), 'B': range(20, 91, 10),
-          'C': range(15, 56, 5), 'D': range(20, 56, 5)}
-# Baseline origins of titles, x labels, letters, y-label baseline x
-TITLE_Y = {'A': 14.1, 'B': 14.1, 'C': 166.7, 'D': 166.7,
-           'E': 319.3, 'F': 319.3, 'G': 478.8, 'H': 478.8}
-XLAB_Y = {'A': 154.6, 'B': 154.6, 'C': 307.4, 'D': 307.4,
-          'E': 462.7, 'F': 462.7, 'G': 622.3, 'H': 622.3}
-LETTER_XY = {'A': (8.3, 15.7), 'B': (256.3, 15.7), 'C': (8.3, 168.2), 'D': (256.3, 168.2),
-             'E': (8.3, 323.8), 'F': (256.3, 323.8), 'G': (8.3, 483.3), 'H': (256.3, 483.3)}
-YLAB_X = {'A': 14.5, 'C': 14.5, 'E': 14.5, 'G': 14.5,
-          'B': 262.4, 'D': 262.4, 'F': 262.4, 'H': 262.4}
-# rho / p / n block: left x and the three baselines
-STAT_XY = {'A': (38.8, (115.8, 123.4, 131.1)), 'B': (286.9, (23.9, 31.5, 39.0)),
-           'C': (197.5, (178.5, 186.3, 194.1)), 'D': (430.7, (174.0, 180.8, 187.7))}
-# categorical panels: per-group n (top) and median (bottom) baselines, median x-offset
-N_Y = {'E': 333.3, 'F': 333.3, 'G': 492.9, 'H': 492.9}
-MED_Y = {'E': 441.8, 'F': 441.8, 'G': 601.4, 'H': 601.4}
-MED_DX = {'E': 2.65, 'F': 0.60, 'G': 0.65, 'H': 0.60}
-CAT_LAB_Y = {'E': 451.4, 'F': 451.4, 'G': 610.9, 'H': 610.9}
-# category tick-label left x (hand-placed in the .ai), relative to the axes left spine
-CAT_LAB_DX = {
-    'Pre': 28.07, 'Peri/surgical': 86.37, 'Post': 162.47,
-    'White': 12.17, 'Black': 53.07, 'Declined': 90.27, 'Asian': 134.27,
-    'Other (n<5)': 168.47,
-}
-
-_FP = FontProperties(family='Arial')
-
-
-def _w(s, size):
-    """Advance width of a string in Arial at `size` pt."""
-    return TextPath((0, 0), s, size=size, prop=_FP).get_extents().width
+TITLE = {'A': 'Menopausal status', 'B': 'Mutation carrier status',
+         'C': 'Age 50-70 subgroup vs full cohort', 'D': 'BMI subgroup (<25 vs >=25)',
+         'E': 'Epithelial carcinoma by FIGO stage'}
+# Hand-placed in the .ai (not centred on the axes): left x, baseline
+TITLE_XY = {'A': (111.8, 8.7), 'B': (355.7, 8.7), 'C': (91.3, 157.5),
+            'D': (346.9, 157.5), 'E': (84.1, 316.3)}
+XLAB_XY = {'A': (108.9, 139.6), 'B': (357.5, 139.6), 'C': (108.9, 288.4),
+           'D': (357.5, 288.4), 'E': (108.9, 447.1), 'F': (359.0, 447.1)}
+F_TITLE_Y = (304.6, 314.4)
+LETTER_XY = {'A': (4.3, 11.3), 'B': (252.9, 11.3), 'C': (4.3, 160.1),
+             'D': (252.9, 160.1), 'E': (4.3, 318.9), 'F': (252.9, 318.9),
+             'G': (4.3, 475.0)}
+YTL_RIGHT = {'A': 67.8, 'B': 315.8, 'C': 67.8, 'D': 315.8, 'E': 67.8, 'F': 315.3}
+YTL_DY = 2.58             # row label baseline below the row centre
+N_DY = 1.18               # n= label baseline below the row centre
+VAL_DY = 1.09             # F value label baseline below the bar centre
+XTL_DY, XTL_DX = 8.24, -0.15   # x tick label baseline below the spine, centre offset
+XLIM = (0.4, 1.05)
+F_XLIM = (0.0, 1.15)
 
 
 # ---------------------------------------------------------------------------
-# Shared drawing helpers
+# Shared helpers
 # ---------------------------------------------------------------------------
 def _style_axes(ax):
     for s in ('top', 'right'):
@@ -115,178 +95,217 @@ def _style_axes(ax):
         ax.spines[s].set_linewidth(SPINE_LW)
         ax.spines[s].set_color(BLACK)
     ax.tick_params(axis='both', which='major', length=TICK_LEN, width=SPINE_LW,
-                   color=BLACK, labelcolor=BLACK, labelsize=FS_TICK, direction='out')
-    ax.tick_params(axis='y', pad=1.05)
-    ax.tick_params(axis='x', pad=0.9)
+                   color=BLACK, direction='out', labelbottom=False, labelleft=False)
+    ax.minorticks_off()
     ax.patch.set_alpha(0)
 
 
-def _shade(ax, page, key):
-    x0, y0, x1, y1 = SHADE[key]
-    r = Rectangle((x0 / page.w, 1 - y1 / page.h), (x1 - x0) / page.w, (y1 - y0) / page.h,
-                  transform=page.fig.transFigure, facecolor=SHADE_C, alpha=SHADE_A,
-                  edgecolor='none', zorder=0, clip_on=False)
-    ax.add_patch(r)
+def _to_page(ax, page, x, y):
+    px, py = ax.transData.transform((x, y))
+    return px / page.fig.dpi * 72, page.h - py / page.fig.dpi * 72
 
 
-def _dash(ax):
-    ax.axhline(0.5, ls=(0, DASH), lw=1.0, color=DASH_C, zorder=1.5)
+def _set_rows(ax, n):
+    span = max(n - 1, 1)
+    ax.set_ylim(-0.05 * span, (n - 1) + 0.05 * span)
+    ax.set_yticks(np.arange(n))
 
 
-def _labels(page, key, title, xlabel):
-    x0, _, x1, _ = RECT[key]
-    _, y0, _, y1 = RECT[key]
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    page.text(cx, TITLE_Y[key], title, size=FS_LAB, ha='center', color=BLACK)
-    page.text(cx, XLAB_Y[key], xlabel, size=FS_LAB, ha='center', color=BLACK)
-    page.text(YLAB_X[key], cy, 'Predicted P(malignant)', size=FS_LAB, ha='center',
-              va='baseline', rotation=90, rotation_mode='anchor', color=BLACK)
-    lx, ly = LETTER_XY[key]
-    page.text(lx, ly, key, size=FS_LET, weight='bold', color=BLACK)
+def _xticks(ax, page, key, ticks, fmt='{:.1f}'):
+    ax.set_xticks(ticks)
+    y1 = RECT[key][3]
+    for t in ticks:
+        px, _ = _to_page(ax, page, t, 0)
+        page.text(px + XTL_DX, y1 + XTL_DY, fmt.format(t), size=FS_TICK, ha='center',
+                  color=BLACK)
+
+
+def _row_labels(ax, page, key, labels):
+    n = len(labels)
+    for i, lab in enumerate(labels):
+        _, py = _to_page(ax, page, 0, n - 1 - i)
+        page.text(YTL_RIGHT[key], py + YTL_DY, lab, size=FS_TICK, ha='right', color=BLACK)
+
+
+def _frame(page, key, title=None):
+    if title is not None:
+        page.text(*TITLE_XY[key], title, size=FS_LAB, color=BLACK)
+    xl = 'Predicted P(Malignant)' if key == 'F' else 'AUC (95% bootstrap CI)'
+    page.text(*XLAB_XY[key], xl, size=FS_LAB, color=BLACK)
+    page.text(*LETTER_XY[key], key, size=FS_LET, weight='bold', color=BLACK)
+
+
+def _forest(ax, page, key, rows):
+    """rows = [(label, auc, lo, hi, n, colour)], top to bottom."""
+    _style_axes(ax)
+    n = len(rows)
+    _set_rows(ax, n)
+    aucs = [r[1] for r in rows if np.isfinite(r[1])]
+    lo_lim = XLIM[0]
+    if aucs and min(aucs) < XLIM[0]:
+        lo_lim = np.floor((min(aucs) - 0.02) * 10) / 10
+    ax.set_xlim(lo_lim, XLIM[1])
+    for i, (label, auc, lo, hi, nn, color) in enumerate(rows):
+        y = n - 1 - i
+        if not np.isfinite(auc):
+            ax.text(0.72, y, f'(n={nn} or 1 class)', ha='center', va='center',
+                    fontsize=FS_N, color=STIC_C, style='italic')
+            continue
+        ax.errorbar(auc, y, xerr=[[auc - lo], [hi - auc]], fmt='o', color=color,
+                    markersize=MARKER_D, markeredgewidth=MARKER_EW, elinewidth=ERR_LW,
+                    capsize=CAP_LEN / 2, capthick=ERR_LW, lw=ERR_LW)
+        _, py = _to_page(ax, page, 0, y)
+        px, _ = _to_page(ax, page, 1.02, 0)
+        page.text(px, py + N_DY, f' n={nn}', size=FS_N, color=GREY_N)
+    ax.axvline(0.5, **REF05)
+    ax.axvline(0.8, **REF08)
+    ticks = np.round(np.arange(np.ceil(lo_lim * 10) / 10, 1.0001, 0.1), 1)
+    _xticks(ax, page, key, ticks)
+    _row_labels(ax, page, key, [r[0] for r in rows])
+    _frame(page, key, TITLE[key])
+
+
+def _two_arm_rows(get, panel, tags):
+    rows = []
+    for c in COHORTS:
+        for tag in tags:
+            info = get(panel, c, tag)
+            if info is not None:
+                rows.append((f'{c} · {tag}', info['auc'], info['lo'], info['hi'],
+                             int(info['n']), CCOL.get(c, STIC_C)))
+    return rows
 
 
 # ---------------------------------------------------------------------------
 # Panels
 # ---------------------------------------------------------------------------
-def _scatter_panel(ax, page, key, d, xcol, xlabel, cname):
-    from scipy import stats as st
-    from statsmodels.nonparametric.smoothers_lowess import lowess
-
-    d = d[[xcol, 'p_mal']].apply(pd.to_numeric, errors='coerce').dropna()
-    x, y = d[xcol].values, d['p_mal'].values
-    _style_axes(ax)
-    _shade(ax, page, key)
-    ax.scatter(x, y, s=SCAT_D ** 2, facecolor=COL[cname], edgecolor=BLACK,
-               linewidths=EDGE_W, alpha=SCAT_A, zorder=2)
-    if len(d) > 15:
-        lo = lowess(y, x, frac=0.7, return_sorted=True)
-        ax.plot(lo[:, 0], lo[:, 1], color=BLACK, lw=LOWESS_LW, zorder=3,
-                solid_capstyle='butt')
-    _dash(ax)
-    lo_, hi_ = XLIM[key]
-    if len(x) and (x.min() < lo_ or x.max() > hi_):      # new data outside the .ai range
-        pad = 0.05 * (x.max() - x.min())
-        lo_, hi_ = min(lo_, x.min() - pad), max(hi_, x.max() + pad)
-    ax.set_xlim(lo_, hi_)
-    ax.set_xticks([t for t in XTICKS[key] if lo_ <= t <= hi_])
-    ax.set_ylim(-0.03, 1.03)
-    ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
-    ax.set_yticklabels([f'{v:.1f}' for v in np.arange(0, 1.01, 0.2)])
-
-    rho, p = st.spearmanr(x, y)
-    sx, (b1, b2, b3) = STAT_XY[key]
-    for yb, s in ((b1, f'ρ = {rho:.3f}'), (b2, f'p = {p:.2g}'), (b3, f'n = {len(d)}')):
-        page.text(sx, yb, s, size=FS_ANN, color=BLACK)
-    short = xlabel.split(' (')[0]
-    _labels(page, key, f'{cname} samples  |  {short}', xlabel)
-
-
-def _box_panel(ax, page, key, d, xcol, xlabel, order, cname, seed):
-    d = d[d[xcol].notna()]
-    present = [o for o in order if (d[xcol] == o).sum() > 0]
-    _style_axes(ax)
-    _shade(ax, page, key)
-    rng = np.random.default_rng(seed)
-    data = [d.loc[d[xcol] == o, 'p_mal'].dropna().values for o in present]
-    bp = ax.boxplot(data, positions=range(len(present)), widths=0.55, whis=1.5,
-                    patch_artist=True, showfliers=False, manage_ticks=False, zorder=1.8,
-                    boxprops=dict(facecolor=(0, 0, 0, 0), edgecolor=BOX_EDGE[cname],
-                                  linewidth=BOX_LW),
-                    whiskerprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW),
-                    capprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW),
-                    medianprops=dict(color=BOX_EDGE[cname], linewidth=BOX_LW))
-    from matplotlib.colors import to_rgba
-    for b in bp['boxes']:
-        b.set_facecolor(to_rgba(BOX_FILL[cname], BOX_FILL_A))
-        b.set_edgecolor(to_rgba(BOX_EDGE[cname], BOX_FILL_A))   # seaborn alpha hits the outline too
-    for c in bp['caps']:                       # seaborn caps = half the box width
-        xs = c.get_xdata()
-        m = xs.mean()
-        c.set_xdata([m - 0.1375, m + 0.1375])
-    for i, v in enumerate(data):
-        jx = i + rng.uniform(-0.28, 0.28, len(v))
-        ax.scatter(jx, v, s=STRIP_D ** 2, facecolor=COL[cname], edgecolor=BLACK,
-                   linewidths=EDGE_W, alpha=STRIP_A, zorder=2.5)
-    _dash(ax)
-    ax.set_xlim(-0.5, len(order) - 0.5)
-    ax.set_ylim(-0.12, 1.12)
-    ax.set_yticks(np.round(np.arange(0, 1.01, 0.2), 1))
-    ax.set_yticklabels([f'{v:.1f}' for v in np.arange(0, 1.01, 0.2)])
-    ax.set_xticks([order.index(o) for o in present])
-    ax.set_xticklabels([])
-
-    x0, _, x1, _ = RECT[key]
-    step = (x1 - x0) / len(order)
-    for o, v in zip(present, data):
-        xc = x0 + step * (order.index(o) + 0.5)
-        s_n = f'n={len(v)}'
-        page.text(xc + 0.195 * _w(s_n, FS_ANN), N_Y[key], s_n, size=FS_ANN, ha='center',
-                  color=GREY_TXT)
-        page.text(xc + MED_DX[key], MED_Y[key], f'{np.median(v):.2f}', size=FS_ANN,
-                  ha='center', color=GREY_TXT)
-        page.text(x0 + CAT_LAB_DX.get(o, step * (order.index(o) + 0.5) - _w(o, 7) / 2),
-                  CAT_LAB_Y[key], o, size=FS_TICK, color=BLACK)
-    _labels(page, key, f'{cname} samples  |  {xlabel}', xlabel)
-
-
 def panel_A(ax, data, page):
-    D = data['D']
-    _scatter_panel(ax, page, 'A', D[D['class'] == 'Malignant'], 'Patient age',
-                   'Patient age (years)', 'Malignant')
+    _forest(ax, page, 'A', _two_arm_rows(data['get'], 'A', ['Post-meno', 'Pre-meno']))
 
 
 def panel_B(ax, data, page):
-    D = data['D']
-    _scatter_panel(ax, page, 'B', D[D['class'] == 'Benign'], 'Patient age',
-                   'Patient age (years)', 'Benign')
+    _forest(ax, page, 'B', _two_arm_rows(data['get'], 'B', ['BRCA+/Lynch+', 'Non-carrier']))
 
 
 def panel_C(ax, data, page):
-    D = data['D']
-    _scatter_panel(ax, page, 'C', D[D['class'] == 'Malignant'], 'Body mass index',
-                   'BMI (kg/m²)', 'Malignant')
+    get = data['get']
+    rows = []
+    for c in COHORTS:
+        for panel, tag, suffix in [('REF', 'Full cohort', 'full'),
+                                   ('C', 'Age 50-70', 'age 50-70')]:
+            info = get(panel, c, tag)
+            if info is not None:
+                rows.append((f'{c} · {suffix}', info['auc'], info['lo'], info['hi'],
+                             int(info['n']), CCOL.get(c, STIC_C)))
+    _forest(ax, page, 'C', rows)
 
 
 def panel_D(ax, data, page):
-    D = data['D']
-    _scatter_panel(ax, page, 'D', D[D['class'] == 'Benign'], 'Body mass index',
-                   'BMI (kg/m²)', 'Benign')
-
-
-MENO_ORDER = ['Pre', 'Peri/surgical', 'Post']
-RACE_ORDER = ['White', 'Black', 'Declined', 'Asian', 'Other (n<5)']
+    _forest(ax, page, 'D', _two_arm_rows(data['get'], 'D', ['BMI<25', 'BMI>=25']))
 
 
 def panel_E(ax, data, page):
-    D = data['D']
-    _box_panel(ax, page, 'E', D[D['class'] == 'Malignant'], 'Meno_grp',
-               'Menopausal status', MENO_ORDER, 'Malignant', seed=5)
+    get, table = data['get'], data['table']
+    rows = []
+    pooled = get('E', 'Within-cohort', 'Epithelial carcinoma, all stages')
+    if pooled is not None:
+        rows.append((f"All stages ({int(pooled['n_mal'])})", pooled['auc'], pooled['lo'], pooled['hi'],
+                     int(pooled['n']), POOLED_C))
+    for st in ['I', 'II', 'III', 'IV']:
+        info = get('E', 'Within-cohort', f'Stage {st} vs all Benign')
+        if info is None:
+            rows.append((f'Stage {st} vs Benign', np.nan, np.nan, np.nan, 0, STAGE_C))
+        else:
+            rows.append((f"Stage {st} (n_mal={int(info['n_mal'])})", info['auc'],
+                         info['lo'], info['hi'], int(info['n']), STAGE_C))
+    s = table[(table['panel'] == 'E') & (table['label'].str.startswith('STIC'))]
+    if len(s):
+        i = s.iloc[0]
+        rows.append((f"STIC (n_mal={int(i['n_mal'])})", i['auc'], i['lo'], i['hi'],
+                     int(i['n']), STIC_C))
+    _forest(ax, page, 'E', rows)
+
+
+def _stic_label(rec):
+    """'Val1: P11 H7' -- cohort, plate and well, as in the curated figure."""
+    m = re.search(r'_(P\d+)_([A-P])0*(\d+)_', str(rec['sample']))
+    return f"{rec['cohort']}: {m.group(1)} {m.group(2)}{m.group(3)}" if m else rec['cohort']
+
+
+# ---------------------------------------------------------------------------
+# F, G: histological case mix per internal validation cohort (moved here from the main
+# case-mix figure on 2026-12-22; replaces the STIC bar panel). Counts come from
+# config.CACHES/figure5_casemix_strata.tsv, written by src/fig05_case_mix.py.
+# ---------------------------------------------------------------------------
+MIX = {
+    1: (['epi I-II', 'epi III-IV', 'metastasis', 'borderline', 'non-epithelial'],
+        {'epi I-II': 'Epithelial, FIGO I-II', 'epi III-IV': 'Epithelial, FIGO III-IV',
+         'metastasis': 'Metastasis to ovary', 'borderline': 'Borderline',
+         'non-epithelial': 'Non-epithelial'},
+        {'epi I-II': '#F4A582', 'epi III-IV': '#D55E00', 'metastasis': '#CC79A7',
+         'borderline': '#7F7F7F', 'non-epithelial': '#C8C8C8'}, 'malignant'),
+    0: (['imaging only', 'endometriosis', 'non-epithelial', 'epithelial', 'extraovarian/other'],
+        {'imaging only': 'Imaging only (no surgery)', 'endometriosis': 'Endometriosis',
+         'non-epithelial': 'Non-epithelial', 'epithelial': 'Epithelial',
+         'extraovarian/other': 'Extraovarian / other'},
+        {'imaging only': '#B8E0D2', 'endometriosis': '#66C2A4', 'non-epithelial': '#009E73',
+         'epithelial': '#00664F', 'extraovarian/other': '#7F7F7F'}, 'benign'),
+}
+DARK_TXT = {'#F4A582', '#C8C8C8', '#B8E0D2', '#66C2A4'}
+
+
+def _mix_panel(ax, page, key, y):
+    import pandas as pd
+    from matplotlib.patches import Patch
+    order, lab, col, cls = MIX[y]
+    t = pd.read_csv(config.CACHES / 'figure5_casemix_strata.tsv', sep='\t', index_col=[0, 1])
+    t = t.loc[y]
+    coh = ['Val1', 'Val2', 'Val3', 'Val4']
+    ys = np.arange(len(coh))[::-1]
+    for yv, c in zip(ys, coh):
+        g = t[c]; n = int(g.sum()); left = 0.0
+        for s in order:
+            k = int(g.get(s, 0)); w = k / n
+            if w > 0:
+                ax.barh(yv, w, left=left, color=col[s], edgecolor='white', lw=0.5, height=0.72)
+                if k >= 2 and w >= 0.08:
+                    ax.text(left + w / 2, yv, str(k), ha='center', va='center', fontsize=5.5,
+                            color='#222222' if col[s] in DARK_TXT else 'white')
+            left += w
+        ax.text(1.02, yv, f'n={n}', va='center', fontsize=5.5, color=GREY_N)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-0.6, len(coh) - 0.4)
+    ax.set_yticks(ys)
+    ax.set_yticklabels(coh, fontsize=FS_TICK)
+    ax.set_xticks([0, 0.5, 1.0])
+    ax.set_xticklabels(['0', '0.5', '1'], fontsize=FS_TICK)
+    for sp in ('top', 'right'):
+        ax.spines[sp].set_visible(False)
+    for sp in ('left', 'bottom'):
+        ax.spines[sp].set_linewidth(SPINE_LW)
+    ax.tick_params(length=TICK_LEN, width=SPINE_LW)
+    ax.set_xlabel(f'Share of {cls} cases', fontsize=FS_LAB)
+    ax.legend(handles=[Patch(color=col[s], label=lab[s]) for s in order], frameon=False,
+              fontsize=5.5, ncol=2, loc='lower left', bbox_to_anchor=(-0.02, 1.0),
+              handlelength=1.0, columnspacing=0.8, borderaxespad=0.1)
+    page.text(*LETTER_XY[key], key, size=FS_LET, weight='bold', color=BLACK)
 
 
 def panel_F(ax, data, page):
-    D = data['D']
-    _box_panel(ax, page, 'F', D[D['class'] == 'Benign'], 'Meno_grp',
-               'Menopausal status', MENO_ORDER, 'Benign', seed=6)
+    _mix_panel(ax, page, 'F', 1)
 
 
 def panel_G(ax, data, page):
-    D = data['D']
-    _box_panel(ax, page, 'G', D[D['class'] == 'Malignant'], 'Race_grp', 'Race',
-               RACE_ORDER, 'Malignant', seed=7)
+    _mix_panel(ax, page, 'G', 0)
 
 
-def panel_H(ax, data, page):
-    D = data['D']
-    _box_panel(ax, page, 'H', D[D['class'] == 'Benign'], 'Race_grp', 'Race',
-               RACE_ORDER, 'Benign', seed=8)
-
-
-PANELS = dict(A=panel_A, B=panel_B, C=panel_C, D=panel_D,
-              E=panel_E, F=panel_F, G=panel_G, H=panel_H)
+PANELS = dict(A=panel_A, B=panel_B, C=panel_C, D=panel_D, E=panel_E, F=panel_F, G=panel_G)
 
 
 def load():
-    return nbutils.figS6_inputs(config.CACHES, verbose=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        table, get, stic = nbutils.figS6_inputs(config.CACHES, COHORTS, verbose=False)
+    return dict(table=table, get=get, stic=stic)
 
 
 def build(data=None):

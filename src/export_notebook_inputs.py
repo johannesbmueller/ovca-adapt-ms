@@ -142,9 +142,9 @@ def export_proxy_roma(id_map):
 
 
 def export_topn_pooled_roc():
-    """Pooled-validation scores per feature count, for Supplementary Figure S5 K/L.
+    """Pooled-validation scores per feature count, for the pooled-ROC-by-feature-count panels.
 
-    Panels K and L otherwise open all sixteen topn pickles. Only the pooled label/score
+    Those panels otherwise open all sixteen topn pickles. Only the pooled label/score
     pairs are needed, and they carry no identifier at all.
     """
     rows = []
@@ -165,7 +165,7 @@ def export_topn_pooled_roc():
                                  'y_mal': int(1 - int(enc)),
                                  'p_mal': float(1.0 - float(prob))})
     if not rows:
-        print('  no topn pickles found - S5 K/L will fall back to the caches')
+        print('  no topn pickles found - the pooled-ROC panels will fall back to the caches')
         return
     df = pd.DataFrame(rows)
     out = OUT / 'topn_pooled_scores.tsv'

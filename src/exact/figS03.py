@@ -9,9 +9,10 @@ range, the "OR >= 50" cap key) comes from the enrichment result.
 The .ai has no panel letter and no title; neither is drawn.
 
 Data: same as `src/figS03_cluster_enrichment.py` (ANOVA on the discovery set, Ward
-clusters, Enrichr GO_Biological_Process_2023 via nbutils.figS3_enrichment). That query
-sends the five cluster gene-symbol lists to the Enrichr web service. To avoid repeating it,
-the significant-term table is cached at CACHE (written after a live query, read if present).
+clusters, Enrichr GO_Biological_Process_2023 via panels_suppl.figS3_enrichment_all). That
+query sends the five cluster gene-symbol lists to the Enrichr web service. To avoid repeating
+it, the ALL-term table is cached at CACHE (written after a live query, read if present), so
+a cluster without any FDR<0.05 term (cluster 5) is drawn greyed with its best terms (n.s.).
 
 Writes config.MANUSCRIPT/figures_updated/Supplementary_Figure_S03.{pdf,png}
 
@@ -39,7 +40,7 @@ warnings.filterwarnings('ignore')
 AI = config.SUPPLEMENT / 'Supplementary_Figure_S03.ai'
 AI_PAGE = 1
 W, H = 533.896, 781.479
-CACHE = config.CACHES / 'figS3_enrichment_sig.tsv'
+CACHE = config.DISCOVERY_CACHES / 'figS3_enrichment_all.tsv'   # all terms, every cluster
 
 BLACK = '#000000'
 SPINE_LW, TICK_LEN = 0.8, 3.1
@@ -49,6 +50,8 @@ ROW_TOP_PAD, ROW_BOT_PAD = 0.68, 1.20      # rows of margin above the first / be
 XPAD = 0.6
 GRID_C, GRID_A, GRID_LW = '#b0b0b0', 0.20, 0.5
 TOP_N = 5
+NS_N = 3                        # terms shown for a cluster with nothing at FDR<0.05
+NS_FACE, NS_EDGE = '#d9d9d9', '#808080'
 OR_CAP = 50
 OR_SCALE = 8.28                 # bubble AREA (pt^2) per odds-ratio unit (8 x 1.035 in the .ai)
 BUB_A, BUB_EDGE_W = 0.85, 0.4
@@ -80,19 +83,11 @@ def _area(orv):
     return np.clip(orv, None, OR_CAP) * OR_SCALE
 
 
-def prepare(enr_sig, top_n=TOP_N):
-    """Same selection as panels_suppl.figS3_bubble: top-n terms per cluster by adj. p."""
-    top = enr_sig.sort_values('Adjusted P-value').groupby('Cluster').head(top_n).copy()
-    if 'Odds Ratio' in top.columns:
-        top['OR'] = pd.to_numeric(top['Odds Ratio'], errors='coerce')
-    elif 'Combined Score' in top.columns:
-        top['OR'] = pd.to_numeric(top['Combined Score'], errors='coerce')
-    else:
-        top['OR'] = 1.0
-    top['-log10_padj'] = -np.log10(top['Adjusted P-value'].clip(lower=1e-20))
-    top['Term_short'] = top['Term'].apply(
-        lambda t: re.sub(r'\s*\((?:GO:\d+|R-HSA-\d+|WP\d+)\)\s*$', '', str(t)).strip())
-    return top.sort_values(['Cluster', 'Adjusted P-value']).reset_index(drop=True)
+def prepare(enr_all, top_n=TOP_N):
+    """Same selection as the panel script (panels_suppl.figS3_select): top-n FDR<0.05
+    terms per cluster; a cluster with none keeps its best 3 terms, flagged n.s."""
+    from utils.panels_suppl import figS3_select
+    return figS3_select(enr_all, top_n=top_n, ns_n=NS_N)
 
 
 def panel_A(ax, enr_sig, page):
@@ -109,15 +104,24 @@ def panel_A(ax, enr_sig, page):
     ax.tick_params(axis='x', pad=3.6)
     ax.patch.set_alpha(0)
 
-    sc = ax.scatter(top['Cluster'], range(n), s=_area(top['OR']), c=top['-log10_padj'],
-                    cmap='viridis', edgecolors=BLACK, linewidths=BUB_EDGE_W, alpha=BUB_A,
-                    zorder=3, clip_on=False)
+    sig = top['sig'].astype(bool).values
+    y = np.arange(n)
+    sc = ax.scatter(top.loc[sig, 'Cluster'], y[sig], s=_area(top.loc[sig, 'OR']),
+                    c=top.loc[sig, '-log10_padj'], cmap='viridis', edgecolors=BLACK,
+                    linewidths=BUB_EDGE_W, alpha=BUB_A, zorder=3, clip_on=False)
+    if (~sig).any():       # no term at FDR<0.05 in this cluster: grey, labelled (n.s.)
+        ax.scatter(top.loc[~sig, 'Cluster'], y[~sig], s=_area(top.loc[~sig, 'OR']),
+                   facecolor=NS_FACE, edgecolors=NS_EDGE, linewidths=BUB_EDGE_W,
+                   zorder=3, clip_on=False)
     clusters = sorted(top['Cluster'].unique())
     ax.set_xticks(clusters)
     ax.set_xlim(min(clusters) - XPAD, max(clusters) + XPAD)
     ax.set_ylim(n - 1 + ROW_BOT_PAD, -ROW_TOP_PAD)
     ax.set_yticks(range(n))
     ax.set_yticklabels(top['Term_short'].values)
+    for lab, ok in zip(ax.get_yticklabels(), sig):
+        if not ok:
+            lab.set_color(NS_EDGE)
     _nudge(ax.get_yticklabels(), page, dy=YTICK_DY)
     ax.set_axisbelow(True)
     ax.grid(axis='y', color=GRID_C, alpha=GRID_A, linewidth=GRID_LW)
@@ -148,21 +152,26 @@ def panel_A(ax, enr_sig, page):
             markerfacecolor=LEG_FACE, markeredgecolor=BLACK, markeredgewidth=LEG_EDGE_W))
         lab = f'OR \u2265 {orv}' if capped else f'OR = {orv}'
         page.text(LEG_TX, LEG_BASE[i], lab, size=FS_TICK, color=BLACK)
+    if (~sig).any():
+        ns = ', '.join(str(c) for c in sorted(top.loc[~sig, 'Cluster'].unique()))
+        page.text(XLAB[0], XLAB[1] + 14, f'Grey (n.s.): cluster {ns} has no term at '
+                  f'FDR < 0.05; its {NS_N} best terms are shown', size=FS_TICK,
+                  ha='center', color=NS_EDGE)
 
 
 def load():
     if CACHE.exists():
         return pd.read_csv(CACHE, sep='\t')
     from utils.paper_utils import load_discovery_data, AnovaPlotter, CATEGORY_ORDER
-    from utils import nbutils
+    from utils.panels_suppl import figS3_enrichment_all
     prot_df, meta_df, gene_dict = load_discovery_data()
     anova = AnovaPlotter(prot_df, meta_df, category_col='Sample category',
                          gene_dict=gene_dict)
     anova.run(categories=CATEGORY_ORDER, q_threshold=0.01)
-    enr_sig = nbutils.figS3_enrichment(anova, prot_df, meta_df, gene_dict)
-    if len(enr_sig):
-        enr_sig.to_csv(CACHE, sep='\t', index=False)
-    return enr_sig
+    enr_all = figS3_enrichment_all(anova, gene_dict)
+    if len(enr_all):
+        enr_all.to_csv(CACHE, sep='\t', index=False)
+    return enr_all
 
 
 def build(data=None):
