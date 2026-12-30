@@ -84,7 +84,7 @@ W = 183 / 25.4
 fig = plt.figure(figsize=(W, W * 0.78))
 top = fig.add_gridspec(1, 3, left=0.075, right=0.985, top=0.95, bottom=0.60, wspace=0.42,
                        width_ratios=[1.3, 1, 1])
-bot = fig.add_gridspec(1, 4, left=0.075, right=0.985, top=0.44, bottom=0.12, wspace=0.75,
+bot = fig.add_gridspec(1, 4, left=0.075, right=0.985, top=0.41, bottom=0.12, wspace=0.75,
                        width_ratios=[1, 1, 1, 1.35])
 axes = {'A': fig.add_subplot(top[0, 0]), 'B': fig.add_subplot(top[0, 1]),
         'C': fig.add_subplot(top[0, 2]), 'D': fig.add_subplot(bot[0, 0]),
@@ -95,15 +95,10 @@ for letter, name, size, fn in SPECS:
 for letter, ax in axes.items():
     bb = ax.get_position()
     dx = 0.075 if letter in 'DEF' else 0.06
-    dy = 0.075 if letter == 'G' else 0.025
+    dy = 0.085 if letter in 'DEFG' else 0.025
     fig.text(bb.x0 - dx, bb.y1 + dy, letter, fontsize=9, fontweight='bold',
              ha='left', va='bottom')
-note = (f'ADAPT-MS output tempered by a factor {TEMP:.2f} fixed on the discovery 5-fold CV, then '
-        f'shifted per site on the logit.\nSite offset: MAP under a leave-one-site-out '
-        f'empirical-Bayes prior; labels only for referred\npatients (95% sensitivity cutoff '
-        f'inherited from the other sites), arriving {DELAY} samples late.')
-fig.text(0.075, 0.015, note.replace(chr(10), ' '), fontsize=6, va='bottom', ha='left',
-         wrap=True, color='#333333')
+# (in-figure method note removed 2026-12-30; the method is described in the legend)
 out = config.FIGURES_OUT / 'Supplementary_Figure_S05'
 out.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(out.with_suffix('.pdf'))

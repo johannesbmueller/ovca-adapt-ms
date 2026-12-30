@@ -1,11 +1,10 @@
 """Supplementary Figure S6 A-E -- confounder and subgroup robustness.
 
   A  menopausal status: post- vs pre-menopausal, forest per cohort
-  B  mutation carrier status: BRCA/Lynch carriers vs non-carriers
-  C  age 50-70 subgroup against the full cohort
-  D  BMI below 25 vs 25 and above
-  E  epithelial carcinoma by FIGO stage vs all benign masses (within-cohort pairs, Val1-4)
-  F-G  malignant and benign case mix per cohort: drawn by `fig05_case_mix.py` (Figure 4),
+  B  age 50-70 subgroup against the full cohort
+  C  BMI below 25 vs 25 and above
+  D  epithelial carcinoma by FIGO stage vs all benign masses (within-cohort pairs, Val1-4)
+  E-F  malignant and benign case mix per cohort: drawn by `fig05_case_mix.py` (Figure 4),
        which writes them into the same panel folder
 
 A-D ask whether performance holds inside strata of the covariates that shape the plasma
@@ -43,17 +42,18 @@ set_lancet_style()
 FIG = 'SupplFigureS06'
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 # Panels that are a straight two-arm forest: (letter, subgroup tags, title)
-FOREST_PANELS = [('A', ['Post-meno', 'Pre-meno'],       'Menopausal status'),
-                 ('B', ['BRCA+/Lynch+', 'Non-carrier'], 'Mutation carrier status'),
-                 ('D', ['BMI<25', 'BMI>=25'],           'BMI subgroup (<25 vs >=25)')]
+# 2026-12-30: the mutation-carrier panel was removed; panels re-lettered (data keys keep the
+# old letters of the subgroup table: table panel -> displayed letter).
+FOREST_PANELS = [('A', 'A', ['Post-meno', 'Pre-meno'], 'Menopausal status'),
+                 ('D', 'C', ['BMI<25', 'BMI>=25'],     'BMI subgroup (<25 vs >=25)')]
 
 # All subgroup AUCs in one pass; `get` looks a row up by (panel, cohort, tag).
 table, get, stic = nbutils.figS6_inputs(config.CACHES, COHORTS)
 
 print(f'\nwriting panels -> {config.rel(config.PANELS / FIG)}')
 
-for letter, tags, title in FOREST_PANELS:
-    rows = nbutils.figS6_rows(get, COHORTS, letter, tags, COHORT_COLORS)
+for key, letter, tags, title in FOREST_PANELS:
+    rows = nbutils.figS6_rows(get, COHORTS, key, tags, COHORT_COLORS)
     save_panel(suppl.figS6_forest(rows, letter, title),
                FIG, letter, title.split(' (')[0].lower().replace(' ', '_'))
 
@@ -67,8 +67,8 @@ for c in COHORTS:
         if info is not None:
             rows.append((f'{c} - {suffix}', info['auc'], info['lo'], info['hi'],
                          int(info['n']), COHORT_COLORS.get(c, '#888888')))
-save_panel(suppl.figS6_forest(rows, 'C', 'Age 50-70 subgroup vs full cohort'),
-           FIG, 'C', 'age_subgroup')
+save_panel(suppl.figS6_forest(rows, 'B', 'Age 50-70 subgroup vs full cohort'),
+           FIG, 'B', 'age_subgroup')
 
 # E: invasive epithelial carcinoma by FIGO stage against all benign masses (Val1-Val4,
 # within-cohort pairs, as Figure 4B); borderline / non-epithelial tumours are in Figure 4B.
@@ -90,10 +90,10 @@ if len(stic_rows):
     i = stic_rows.iloc[0]
     rows.append((f"STIC (n_mal={int(i['n_mal'])})", i['auc'], i['lo'], i['hi'],
                  int(i['n']), '#888'))
-save_panel(suppl.figS6_forest(rows, 'E', 'Epithelial carcinoma by FIGO stage'),
-           FIG, 'E', 'figo_stage')
+save_panel(suppl.figS6_forest(rows, 'D', 'Epithelial carcinoma by FIGO stage'),
+           FIG, 'D', 'figo_stage')
 
-# F-G (case mix) come from fig05_case_mix.py. The STIC bar panel that used to be F was
+# E-F (case mix) come from fig05_case_mix.py. The STIC bar panel that used to be F was
 # replaced by the case mix on 2026-12-22; the STIC samples remain a row of E.
 
-print('\nSupplementary Figure S6 A-E panels complete.')
+print('\nSupplementary Figure S6 A-D panels complete.')

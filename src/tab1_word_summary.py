@@ -227,7 +227,8 @@ cat_rows('Menopausal status', '_meno',
 cat_rows('Race', '_race', ['White', 'Black or African American', 'Asian',
                            'Other or more than one', 'Declined'])
 cat_rows('Smoking status', '_smoke', ['Never', 'Former', 'Current'])
-cat_rows('Germline mutation carrier', '_mut', ['None', 'BRCA1/2', 'Lynch syndrome'])
+# Germline carrier rows removed 2026-12-30: carrier status was not recorded systematically
+# (co-author request; also dropped from Supplementary Figure 6 and Figure 6).
 
 T = pd.DataFrame(rows)
 T = T.rename(columns={'p': 'P'})

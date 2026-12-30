@@ -8,7 +8,7 @@
      and class)
   C  predicted probability of malignancy (ADAPT-MS classifier) by stratum, Val1-Val4 pooled
 
-Also draws Supplementary Figure S6 F-G: the malignant and benign case mix per internal
+Also draws Supplementary Figure S6 E-F: the malignant and benign case mix per internal
 validation cohort (share of histological strata).
 
 ValRP has no histological subcategories and cannot be stratified; it is not shown.
@@ -21,7 +21,7 @@ Strata
              extraovarian / other
 
 Classifier: the ADAPT-MS classifier (Basic mode; config.CACHES/ADAPT_MS_EN_Basic_results.pkl).
-Writes  config.PANELS/Figure4/{A..C}_*.{svg,pdf,png}, config.PANELS/SupplFigureS06/{F,G}_*
+Writes  config.PANELS/Figure4/{A..C}_*.{svg,pdf,png}, config.PANELS/SupplFigureS06/{E,F}_*
         config.FIGURES_OUT/Figure4.{pdf,png}
         config.CACHES/figure5_casemix_{strata,stratum_auc,heterogeneity}.tsv
         (cache names kept from when this was Figure 5)
@@ -321,9 +321,9 @@ def draw_forest(ax):
 SPECS = [('A', 'forest_all_vs_epithelial', None, draw_forest),
          ('B', 'stratum_auc', None, draw_stratum_auc),
          ('C', 'score_by_stratum', None, draw_scores)]
-# Case-mix bars: Supplementary Figure S6 F-G (author request 2026-12-22).
-SUPPL = [('F', 'malignant_case_mix', (2.6, 1.9), draw_mal_mix),
-         ('G', 'benign_case_mix', (2.6, 1.9), draw_ben_mix)]
+# Case-mix bars: Supplementary Figure S6 E-F (author request 2026-12-22; re-lettered 2026-12-30).
+SUPPL = [('E', 'malignant_case_mix', (2.6, 1.9), draw_mal_mix),
+         ('F', 'benign_case_mix', (2.6, 1.9), draw_ben_mix)]
 
 # One row, identical axes height. Geometry in inches: (left edge of the axes, axes width).
 W = 183 / 25.4

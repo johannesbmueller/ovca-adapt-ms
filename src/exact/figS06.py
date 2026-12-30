@@ -42,7 +42,7 @@ warnings.filterwarnings('ignore')
 # ---------------------------------------------------------------------------
 AI = config.SUPPLEMENT / 'Supplementary_Figure_S11.ai'
 AI_PAGE = 1
-W, H = 493.208, 600.0   # page cropped 2026-12-22 (was 748.339)
+W, H = 493.208, 470.0   # 2026-12-30: carrier panel removed, six panels in three rows
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 
 BLACK = '#000000'
@@ -58,15 +58,17 @@ REF08 = dict(color='#222222', lw=0.6, ls=(0, (2.22, 0.96)), alpha=0.4)
 F_REF = dict(color=BLACK, lw=0.7, ls=(0, (2.59, 1.12)), alpha=0.6)
 BAR_A, BAR_EW, BAR_H = 0.75, 0.5, 0.8
 
+# 2026-12-30: the mutation-carrier panel (old B) was removed (carrier status not recorded
+# systematically); the remaining panels move up one slot and are re-lettered A-F:
+#   A menopause | B age 50-70 / C BMI | D FIGO stage / E malignant mix | F benign mix.
+# Keys below are the page SLOTS (= displayed letters).
 RECT = {
     'A': (71.28, 12.47, 234.56, 121.36), 'B': (319.87, 12.47, 483.15, 121.36),
     'C': (71.28, 161.24, 234.56, 270.13), 'D': (319.87, 161.24, 483.15, 270.13),
-    'E': (71.28, 320.02, 234.56, 428.90),
-    'F': (319.87, 345.0, 455.0, 428.90), 'G': (71.28, 500.0, 206.0, 583.9),
+    'E': (71.28, 345.0, 206.43, 428.90), 'F': (319.87, 345.0, 455.0, 428.90),
 }
-TITLE = {'A': 'Menopausal status', 'B': 'Mutation carrier status',
-         'C': 'Age 50-70 subgroup vs full cohort', 'D': 'BMI subgroup (<25 vs >=25)',
-         'E': 'Epithelial carcinoma by FIGO stage'}
+TITLE = {'A': 'Menopausal status', 'B': 'Age 50-70 subgroup vs full cohort',
+         'C': 'BMI subgroup (<25 vs >=25)', 'D': 'Epithelial carcinoma by FIGO stage'}
 # Hand-placed in the .ai (not centred on the axes): left x, baseline
 TITLE_XY = {'A': (111.8, 8.7), 'B': (355.7, 8.7), 'C': (91.3, 157.5),
             'D': (346.9, 157.5), 'E': (84.1, 316.3)}
@@ -74,8 +76,7 @@ XLAB_XY = {'A': (108.9, 139.6), 'B': (357.5, 139.6), 'C': (108.9, 288.4),
            'D': (357.5, 288.4), 'E': (108.9, 447.1), 'F': (359.0, 447.1)}
 F_TITLE_Y = (304.6, 314.4)
 LETTER_XY = {'A': (4.3, 11.3), 'B': (252.9, 11.3), 'C': (4.3, 160.1),
-             'D': (252.9, 160.1), 'E': (4.3, 318.9), 'F': (252.9, 318.9),
-             'G': (4.3, 475.0)}
+             'D': (252.9, 160.1), 'E': (4.3, 318.9), 'F': (252.9, 318.9)}
 YTL_RIGHT = {'A': 67.8, 'B': 315.8, 'C': 67.8, 'D': 315.8, 'E': 67.8, 'F': 315.3}
 YTL_DY = 2.58             # row label baseline below the row centre
 N_DY = 1.18               # n= label baseline below the row centre
@@ -128,10 +129,11 @@ def _row_labels(ax, page, key, labels):
 
 
 def _frame(page, key, title=None):
-    if title is not None:
-        page.text(*TITLE_XY[key], title, size=FS_LAB, color=BLACK)
-    xl = 'Predicted P(Malignant)' if key == 'F' else 'AUC (95% bootstrap CI)'
-    page.text(*XLAB_XY[key], xl, size=FS_LAB, color=BLACK)
+    x0, y0, x1, y1 = RECT[key]
+    if title is not None:                       # centred on the axes (slots were re-used)
+        page.text((x0 + x1) / 2, y0 - 3.8, title, size=FS_LAB, ha='center', color=BLACK)
+    page.text((x0 + x1) / 2, y1 + 18.2, 'AUC (95% bootstrap CI)', size=FS_LAB, ha='center',
+              color=BLACK)
     page.text(*LETTER_XY[key], key, size=FS_LET, weight='bold', color=BLACK)
 
 
@@ -183,10 +185,6 @@ def panel_A(ax, data, page):
     _forest(ax, page, 'A', _two_arm_rows(data['get'], 'A', ['Post-meno', 'Pre-meno']))
 
 
-def panel_B(ax, data, page):
-    _forest(ax, page, 'B', _two_arm_rows(data['get'], 'B', ['BRCA+/Lynch+', 'Non-carrier']))
-
-
 def panel_C(ax, data, page):
     get = data['get']
     rows = []
@@ -197,11 +195,11 @@ def panel_C(ax, data, page):
             if info is not None:
                 rows.append((f'{c} · {suffix}', info['auc'], info['lo'], info['hi'],
                              int(info['n']), CCOL.get(c, STIC_C)))
-    _forest(ax, page, 'C', rows)
+    _forest(ax, page, 'B', rows)
 
 
 def panel_D(ax, data, page):
-    _forest(ax, page, 'D', _two_arm_rows(data['get'], 'D', ['BMI<25', 'BMI>=25']))
+    _forest(ax, page, 'C', _two_arm_rows(data['get'], 'D', ['BMI<25', 'BMI>=25']))
 
 
 def panel_E(ax, data, page):
@@ -223,7 +221,7 @@ def panel_E(ax, data, page):
         i = s.iloc[0]
         rows.append((f"STIC (n_mal={int(i['n_mal'])})", i['auc'], i['lo'], i['hi'],
                      int(i['n']), STIC_C))
-    _forest(ax, page, 'E', rows)
+    _forest(ax, page, 'D', rows)
 
 
 def _stic_label(rec):
@@ -292,14 +290,15 @@ def _mix_panel(ax, page, key, y):
 
 
 def panel_F(ax, data, page):
-    _mix_panel(ax, page, 'F', 1)
+    _mix_panel(ax, page, 'E', 1)
 
 
 def panel_G(ax, data, page):
-    _mix_panel(ax, page, 'G', 0)
+    _mix_panel(ax, page, 'F', 0)
 
 
-PANELS = dict(A=panel_A, B=panel_B, C=panel_C, D=panel_D, E=panel_E, F=panel_F, G=panel_G)
+# page slot -> content (function names keep the pre-2026-12-30 letters of their content)
+PANELS = dict(A=panel_A, B=panel_C, C=panel_D, D=panel_E, E=panel_F, F=panel_G)
 
 
 def load():

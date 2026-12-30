@@ -207,9 +207,8 @@ def annotate(P):
     fast = M['What was the Patients fasting status?']
     add('Lifestyle / sampling', 'Non-fasting', yesno(fast == 'Non-Fasting', fast.isin(['Fasting', 'Non-Fasting'])))
     # --- risk (mail items 1 and 4)
-    add('Hereditary / familial risk', 'BRCA carrier', yesno(mut == 'BRCA', mut.notna()))
-    add('Hereditary / familial risk', 'Lynch syndrome', yesno(mut == 'Lynch syndrome', mut.notna()))
-    add('Hereditary / familial risk', 'Other mutation carrier', yesno(mut == 'Other', mut.notna()))
+    # Germline carrier rows (BRCA / Lynch / other) removed 2026-12-30: carrier status was not
+    # recorded systematically (co-author request; also dropped from Table 1 and Suppl. Fig. 6).
     add('Hereditary / familial risk', 'Family history ovarian or breast cancer', yesno(fh, fh_known))
     pc = M['pooled_category'].astype(str)
     hrc = pc.eq('High-risk')

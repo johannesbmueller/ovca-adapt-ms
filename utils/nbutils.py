@@ -542,7 +542,7 @@ def fig4_inputs(caches, aligned, cohorts, ca125_col, verbose=True, suffix=""):
     comparators = [
         ("Proteomics\n+ ORADS", v2_orads, "p_mal_prot_plus_orads", orads_cohorts, col["orads"]),
         ("ORADS only", oradso, "p_mal", orads_cohorts, col["oradso"]),
-        ("Proxy-ROMA\n(prot.)", proxy, "p_mal", orads_cohorts, col["roma"]),
+        ("Proteomic\nROMA-like", proxy, "p_mal", orads_cohorts, col["roma"]),
         ("Clinical\nCA-125", ca125, "p_mal", orads_cohorts, col["ca125"]),
         ("Proteome\nCA125+HE4", twomark, "p_mal", cohorts, col["twomark"]),
     ]
@@ -1610,7 +1610,7 @@ def fig4_epithelial_inputs(caches, cohorts=("Val1", "Val2", "Val3", "Val4"),
         ("ADAPT-MS\nproteomics", "p_mal_oracle",          cohorts,       col["prot"]),
         ("Proteomics\n+ O-RADS", "p_mal_prot_plus_orads", orads_cohorts, col["orads"]),
         ("O-RADS only",          "p_orads_only",          orads_cohorts, col["oradso"]),
-        ("Proxy-ROMA\n(prot.)",  "p_mal_proxy_roma",      orads_cohorts, col["roma"]),
+        ("Proteomic\nROMA-like",  "p_mal_proxy_roma",      orads_cohorts, col["roma"]),
         ("Clinical\nCA-125",     "ca125_value",           orads_cohorts, col["ca125"]),
         ("Proteome\nCA125+HE4",  "p_mal_twomarker",       cohorts,       col["twomark"]),
     ]

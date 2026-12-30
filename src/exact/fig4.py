@@ -92,7 +92,7 @@ LETTERS = {'A': (4.0, 13.7), 'B': (197.0, 13.7), 'C': (351.0, 13.7), 'D': (4.0, 
 E_XLAB = [
     [('Proteomics', -19.98, 416.9), ('+ O-RADS', -15.28, 420.6)],
     [('O-RADS only', -22.15, 420.7)],
-    [('Proxy-ROMA', -22.43, 420.2), ('(prot.)', -11.63, 418.1)],
+    [('Proteomic', -18.6, 416.9), ('ROMA-like', -15.4, 420.6)],   # was 'Proxy-ROMA (prot.)' (co-author request 2026-12-30)
     [('Clinical', -9.31, 407.8), ('CA-125', -6.21, 413.1)],
     [('Proteome', -14.89, 413.3), ('CA125+HE4', -11.69, 418.6)],
 ]
@@ -101,7 +101,7 @@ G_YLAB = {
     'ADAPT-MS proteomics': ['ADAPT-MS ', 'proteomics'],
     'Proteomics + O-RADS': ['Proteomics ', '+ O-RADS'],
     'O-RADS only': ['O-RADS only'],
-    'Proxy-ROMA (prot.)': ['Proxy-ROMA ', '(prot.)'],
+    'Proxy-ROMA (prot.)': ['Proteomic ', 'ROMA-like'],
     'Clinical CA-125': ['Clinical CA-125'],
     'Proteome CA125+HE4': ['Proteome', 'CA125+HE4'],
 }

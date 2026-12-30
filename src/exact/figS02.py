@@ -274,6 +274,8 @@ def load():
     from utils.paper_utils import load_discovery_data
     from utils import nbutils
     prot_df, meta_df, gene_dict = load_discovery_data()
+    _keep = meta_df['pooled_category'].isin(['Healthy control', 'Benign adnexal mass', 'Malignant'])
+    prot_df = prot_df.loc[_keep[_keep].index]          # the 1,022 analysed samples
     s2 = nbutils.figS2_inputs(prot_df, COHORTS, config.VALIDATION_DIRS)
     if s2 is None:
         raise SystemExit('raw DIA-NN per-sample outputs unavailable - see data/README.md')

@@ -43,6 +43,10 @@ FIG = 'SupplFigureS02'
 COHORTS = ['Val1', 'Val2', 'Val3', 'Val4', 'ValRP']
 
 prot_df, meta_df, gene_dict = load_discovery_data()
+# the 1,022 analysed discovery samples (the matrix also carries 39 high-risk / excluded /
+# surveillance samples that are not analysed; fixed 2026-12-30, was n=1061)
+_keep = meta_df['pooled_category'].isin(['Healthy control', 'Benign adnexal mass', 'Malignant'])
+prot_df = prot_df.loc[_keep[_keep].index]
 
 # Counts per sample and the cohort intersection pattern, in one pass over the raw outputs.
 s2 = nbutils.figS2_inputs(prot_df, COHORTS, config.VALIDATION_DIRS)

@@ -55,6 +55,9 @@ AI_PAGE = 2
 W, H = 533.858, 781.484
 # Panel A artwork copied 1:1: main block + two strips that skip the .ai's own B/C letters
 A_CLIPS = [(0, 0, 534, 199), (40, 199, 250, 210), (275, 199, 534, 210)]
+AI_A = config.FIGURES / 'Figure3_a.ai'          # panel A without the Sequential box
+A_NEW_CLIP = (40, 8, 500, 180)                   # art bbox 45.4-488.1 x 14.7-173.0
+A_NEW_DX, A_NEW_DY = 5.734, 15.3                 # x matches Figure3.ai; centred vertically
 
 BLACK = '#000000'
 EDGE = '#231f20'                 # marker / bar outlines
@@ -81,7 +84,7 @@ XLAB = {'B': ('False positive rate', 99.2, 448.3), 'C': ('AUC-ROC', 381.7, 448.3
         'D': ('Predicted probability (malignant)', 68.8, 670.8),
         'E': ('Proteins used / sample', 293.2, 670.8),
         'F': ('Feature usage (%)', 425.7, 670.8)}
-YLAB = {'B': ('True positive rate', 11.0, 358.8), 'D': ('Density', 12.0, 570.1),
+YLAB = {'B': ('True positive rate', 11.0, 358.8), 'D': ('Count', 12.0, 570.1),
         'E': ('Samples', 275.5, 571.6), 'F': ('Mean per-sample coefficient', 388.1, 609.5)}
 # tick labels: x-label baseline, x-label centre offset vs tick, y-label right edge offset
 # vs left spine, y-label baseline offset vs tick
@@ -282,10 +285,10 @@ def panel_C(ax, data, page):
 
 
 def panel_D(ax, data, page):
-    """Predicted-probability histograms by true class (density)."""
+    """Predicted-probability histograms by true class (counts; co-author request 2026-12-30)."""
     _style_axes(ax)
     bins = np.linspace(0, 1, 25)
-    kw = dict(bins=bins, density=True, alpha=0.55, edgecolor=EDGE, linewidth=EDGE_W)
+    kw = dict(bins=bins, density=False, alpha=0.55, edgecolor=EDGE, linewidth=EDGE_W)
     ax.hist(data['prob_mal'], color=COL_MAL, **kw)
     ax.hist(data['prob_ben'], color=COL_BEN, **kw)
     ax.axvline(0.5, color=BLACK, ls=_dash(2, 2, 1.0), lw=1.0, dash_capstyle='round')
@@ -421,9 +424,20 @@ def _paste_panel_A(pdf, png, dpi=300):
     doc = fitz.open(str(pdf))
     src = fitz.open(str(AI))
     page = doc[0]
-    for c in A_CLIPS:
-        r = fitz.Rect(c)
+    if AI_A.exists():
+        # 2026-12-30: schematic without the Sequential box, from the author's Figure3_a.ai
+        # (same scale as Figure3.ai, A4 artboard). Letter 'A' still from Figure3.ai.
+        r = fitz.Rect(0, 0, 20, 25)
         page.show_pdf_page(r, src, AI_PAGE, clip=r, keep_proportion=True)
+        a = fitz.open(str(AI_A))
+        c = fitz.Rect(A_NEW_CLIP)
+        page.show_pdf_page(c + (A_NEW_DX, A_NEW_DY, A_NEW_DX, A_NEW_DY), a, 0, clip=c,
+                           keep_proportion=True)
+        a.close()
+    else:
+        for c in A_CLIPS:
+            r = fitz.Rect(c)
+            page.show_pdf_page(r, src, AI_PAGE, clip=r, keep_proportion=True)
     tmp = pdf.with_name(pdf.stem + '._tmp.pdf')
     doc.save(str(tmp), deflate=True, garbage=3)
     page.get_pixmap(dpi=dpi, alpha=False).save(str(png))

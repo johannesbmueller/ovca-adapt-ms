@@ -73,9 +73,9 @@ def _reliability(ax, y_mal, p_mal, color, label, n_bins=10, marker='o'):
 def draw_reliability(ax, df, summ, title=None):
     y = 1 - df['y_benign'].values
     _reliability(ax, y, 1 - df['p_raw'].values, C_RAW,
-                 f"ADAPT-MS, raw  (Brier {_get(summ, 'Pooled', 'raw', 'Brier'):.3f})")
+                 f"ADAPT-MS, raw\n(Brier {_get(summ, 'Pooled', 'raw', 'Brier'):.3f})")
     _reliability(ax, y, 1 - df['q'].values, C_CAL,
-                 f"Recalibrated  (Brier {_get(summ, 'Pooled', 'recalibrated', 'Brier'):.3f})",
+                 f"ADAPT-MS, recalibrated\n(Brier {_get(summ, 'Pooled', 'recalibrated', 'Brier'):.3f})",
                  marker='s')
     ax.plot([0, 1], [0, 1], **DIAG)
     ax.set_xlim(-0.02, 1.02); ax.set_ylim(-0.02, 1.02)
@@ -126,61 +126,75 @@ def brier_by_class():
 
 
 BC = brier_by_class()
-C_MAL, C_BEN = '#D55E00', '#009E73'
+C_MAL, C_BEN = '#D55E00', '#8c8c8c'   # benign line grey (co-author request 2026-12-30)
 
 
 def draw_brier_by_class(ax):
-    """Panel D: Brier score split by true class, raw (circle) vs recalibrated (square)."""
+    """Panel D: Brier score split by true class, as two side-by-side sub-axes
+    (malignant | benign) sharing the cohort axis. Colour = method only (raw blue circle,
+    recalibrated orange square, as in B/C/E/F); class is given by the sub-axis title
+    (2026-12-30: one colour code per panel, co-author request)."""
     names = COHORTS + ['Pooled']
     ys = np.arange(len(names))[::-1].astype(float)
-    for yv, c in zip(ys, names):
-        for dy, key, colr in ((0.17, 'Brier_mal', C_MAL), (-0.17, 'Brier_ben', C_BEN)):
+    ax.axis('off')
+    xmax = BC[['Brier_mal', 'Brier_ben']].to_numpy().max() * 1.08
+    subs = []
+    for k, (key, title) in enumerate((('Brier_mal', 'Malignant'), ('Brier_ben', 'Benign'))):
+        sa = ax.inset_axes([0.0 + k * 0.54, 0.0, 0.46, 1.0])
+        for yv, c in zip(ys, names):
             a, b = _get(BC, c, 'raw', key), _get(BC, c, 'recalibrated', key)
-            ax.plot([a, b], [yv + dy] * 2, color=colr, lw=1.0, alpha=0.7, zorder=1)
-            ax.plot(a, yv + dy, 'o', color=C_RAW, ms=3.5, mec='white', mew=0.4, zorder=2)
-            ax.plot(b, yv + dy, 's', color=C_CAL, ms=3.5, mec='white', mew=0.4, zorder=3)
-    ax.set_yticks(ys)
-    ax.set_yticklabels(names)
-    ax.get_yticklabels()[-1].set_fontweight('bold')
-    ax.set_ylim(-0.6, len(names) - 0.4)
-    ax.set_xlim(0, max(0.55, BC[['Brier_mal', 'Brier_ben']].to_numpy().max() + 0.03))
-    ax.set_xlabel('Brier score, by true class')
-    a, b = _get(BC, 'Pooled', 'raw', 'Brier'), _get(BC, 'Pooled', 'recalibrated', 'Brier')
-    ax.text(0.98, 0.99, f'overall (pooled)\n{a:.3f} \u2192 {b:.3f}', transform=ax.transAxes,
-            ha='right', va='top', fontsize=6, color='#333333')
+            sa.plot([a, b], [yv] * 2, color='#b0b0b0', lw=1.0, zorder=1)
+            sa.plot(a, yv, 'o', color=C_RAW, ms=3.5, mec='white', mew=0.4, zorder=2)
+            sa.plot(b, yv, 's', color=C_CAL, ms=3.5, mec='white', mew=0.4, zorder=3)
+        sa.set_ylim(-0.6, len(names) - 0.4)
+        sa.set_xlim(0, max(0.6, xmax))
+        sa.set_xticks([0, 0.25, 0.5])
+        sa.set_xticklabels(['0', '', '0.5'])
+        sa.set_yticks(ys)
+        if k == 0:
+            sa.set_yticklabels(names)
+            sa.get_yticklabels()[-1].set_fontweight('bold')
+        else:
+            sa.set_yticklabels([])
+        sa.set_title(title, fontsize=7, pad=2)
+        for sp in ('top', 'right'):
+            sa.spines[sp].set_visible(False)
+        subs.append(sa)
+    ax.text(0.5, -0.17, 'Brier score, by true class', transform=ax.transAxes, ha='center',
+            va='top', fontsize=plt.rcParams['axes.labelsize'])
     h = [Line2D([], [], marker='o', ls='', color=C_RAW, ms=3.5),
-         Line2D([], [], marker='s', ls='', color=C_CAL, ms=3.5),
-         Line2D([], [], color=C_MAL, lw=1.2), Line2D([], [], color=C_BEN, lw=1.2)]
-    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated', 'malignant', 'benign'], frameon=False,
-              fontsize=6, ncol=2, loc='lower center', bbox_to_anchor=(0.5, 1.0),
-              handletextpad=0.3, columnspacing=0.8, handlelength=1.2)
+         Line2D([], [], marker='s', ls='', color=C_CAL, ms=3.5)]
+    ax.legend(h, ['ADAPT-MS, raw', 'ADAPT-MS, recalibrated'], frameon=False, fontsize=6,
+              ncol=1, loc='lower left', bbox_to_anchor=(0.0, 1.08), handletextpad=0.3,
+              handlelength=1.2, labelspacing=0.2, borderaxespad=0.1)
 
 
 def draw_operating(ax):
+    """Panel G: sensitivity and specificity at 0.5, four distinct colours
+    (raw: dark / light blue; recalibrated: vermilion / orange)."""
     names = COHORTS + ['Pooled']
     x = np.arange(len(names))
     w = 0.2
-    for j, (arm, col_) in enumerate([('raw', C_RAW), ('recalibrated', C_CAL)]):
-        sens = [_get(S, c, arm, 'sens_at_05') for c in names]
-        spec = [_get(S, c, arm, 'spec_at_05') for c in names]
-        ax.bar(x + (2 * j - 1.5) * w, sens, w, color=col_, lw=0)
-        ax.bar(x + (2 * j - 0.5) * w, spec, w, color=col_, alpha=0.45, lw=0)
+    bars = [('raw', 'sens_at_05', '#0072B2', 'ADAPT-MS, raw: sensitivity'),
+            ('raw', 'spec_at_05', '#56B4E9', 'ADAPT-MS, raw: specificity'),
+            ('recalibrated', 'sens_at_05', '#D55E00', 'ADAPT-MS, recalibrated: sensitivity'),
+            ('recalibrated', 'spec_at_05', '#E69F00', 'ADAPT-MS, recalibrated: specificity')]
+    for k, (arm, col, colr, _lab) in enumerate(bars):
+        ax.bar(x + (k - 1.5) * w, [_get(S, c, arm, col) for c in names], w, color=colr, lw=0)
     ax.set_xticks(x)
     ax.set_xticklabels(names, rotation=45, ha='right')
     ax.set_ylim(0, 1.05)
     ax.set_ylabel('At P(malignant) = 0.5')
-    h = [plt.Rectangle((0, 0), 1, 1, color=C_RAW), plt.Rectangle((0, 0), 1, 1, color=C_CAL),
-         plt.Rectangle((0, 0), 1, 1, color='#777777'),
-         plt.Rectangle((0, 0), 1, 1, color='#777777', alpha=0.45)]
-    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated', 'sensitivity', 'specificity'],
-              frameon=False, fontsize=6, ncol=2, loc='upper center',
-              bbox_to_anchor=(0.5, 1.22), handlelength=1.0, columnspacing=0.8)
+    h = [plt.Rectangle((0, 0), 1, 1, color=b[2]) for b in bars]
+    ax.legend(h, [b[3] for b in bars], frameon=False, fontsize=5.5, ncol=1, loc='lower left',
+              bbox_to_anchor=(0.0, 1.0), handlelength=1.0, labelspacing=0.15,
+              borderaxespad=0.1)
 
 
 def legend_dumbbell(ax):
     h = [Line2D([], [], marker='o', ls='', color=C_RAW, ms=4),
          Line2D([], [], marker='s', ls='', color=C_CAL, ms=4)]
-    ax.legend(h, ['ADAPT-MS, raw', 'Recalibrated'], frameon=False, fontsize=6, ncol=2,
+    ax.legend(h, ['ADAPT-MS, raw', 'ADAPT-MS, recalibrated'], frameon=False, fontsize=6, ncol=2,
               loc='lower center', bbox_to_anchor=(0.5, 1.0), handletextpad=0.3,
               columnspacing=0.8)
 

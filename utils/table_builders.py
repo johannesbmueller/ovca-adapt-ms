@@ -152,7 +152,7 @@ def compute_table1_cohort(meta_df, cohort_name,
     _add_categorical('Smoking', 'Smoking, n (%)')
     _add_categorical('Alcohol consumption (>1 unit per week)',
                      'Alcohol (>1 unit/week), n (%)')
-    _add_categorical('Mutation carrier?', 'Mutation carrier, n (%)')
+    # Mutation carrier rows removed 2026-12-30 (not recorded systematically; co-author request)
 
     # Supplementary Table S1 only: the pathology detail. Not recorded for Roswell Park,
     # and stage is recorded only for ovarian malignancy, so these blocks are sparse by

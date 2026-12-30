@@ -11,6 +11,18 @@ in the paper and in every figure label, and every output goes to a `*_recal` fol
 default set (no `OVCA_SET`) is the earlier Sequential-oracle analysis and is kept for
 reference; sections 2–5 describe it, and section 6 lists what is rerun for the paper.
 
+## Changes 2026-12-30 (Nature Communications submission, co-author round)
+
+* Germline carrier status (BRCA1/2, Lynch) removed everywhere: Table 1 (`tab1_word_summary.py`,
+  `utils/table_builders.py`), Figure 6 (`fig06_false_call_odds.py`) and Supplementary Figure S6,
+  whose carrier panel was dropped; S6 is now A-D subgroups + E-F case mix. The subgroup cache
+  still carries the carrier rows; they are simply not drawn.
+* Figure 3A: schematic from `manuscript/figures/Figure3_a.ai` (no Sequential box); 3D shows counts.
+* Figure 5: "Proxy-ROMA (prot.)" relabelled "Proteomic ROMA-like".
+* Supplementary Figure S2: discovery restricted to the 1,022 analysed samples (was 1,061).
+* Supplementary Figure S5: in-figure method note removed; panel D split into malignant / benign
+  sub-axes so that colour encodes only raw vs recalibrated; four colours in G.
+
 ## 0. Inputs
 - Clinical metadata exported from the study database (diagnostic category, histology, O-RADS,
   clinical covariates), merged into one table by `prep_01_merge_redcap_exports.py`.
@@ -65,7 +77,7 @@ pooled — it is a subset analysis, not a cross-cohort comparison.
 ```bash
 python src/fig02_discovery_proteome.py    # Figure 2  discovery proteome (A-H)
 python src/fig03_classification.py        # Figure 3  ADAPT-MS performance (A-F)
-python src/fig05_case_mix.py              # Figure 4  case mix vs cohort AUC (A-C); also Supplementary Figure S6 F-G
+python src/fig05_case_mix.py              # Figure 4  case mix vs cohort AUC (A-C); also Supplementary Figure S6 E-F
 python src/fig04_orads_integration.py     # Figure 5  integration with O-RADS (A-G; Figure 4 before 2026-12-22)
 python src/tab1_baseline.py               # Table 1 per cohort
 python src/tab1_word_summary.py           # Table 1 (csv, html, xlsx)
@@ -90,7 +102,7 @@ name the .ai they replicate).
 | S3 | GO enrichment of the ANOVA clusters (A) | `figS03_cluster_enrichment.py`, `exact/figS03.py` | S03 |
 | S4 | Biological subgroups and metadata structure (A–J) | `figS04_covariate_structure.py`, `exact/figS04.py` | S04 |
 | S5 | Sequential site recalibration (A–G), supplementary calibration analysis | `figS05_site_recalibration.py` (drawers in `utils/recal_panels.py`; model `model_10_sequential_recalibration.py`; recal set only) | — |
-| S6 | Confounder and subgroup robustness (A–E); malignant and benign case mix per cohort (F–G) | `model_08_subgroup_aucs.py`, `figS06_subgroups_case_mix.py` (A–E), `fig05_case_mix.py` (F–G), `exact/figS06.py` | S11 |
+| S6 | Subgroup robustness (A–D); malignant and benign case mix per cohort (E–F) | `model_08_subgroup_aucs.py`, `figS06_subgroups_case_mix.py` (A–D), `fig05_case_mix.py` (E–F), `exact/figS06.py` | S11 |
 | S7 | Feature count: AUC all malignant (A) and epithelial carcinoma vs benign (B), ROC discovery CV / validation / epithelial validation (C–E), sensitivity, specificity, PPV, NPV (F–I); the discovery CV motivates the 100 features, the validation curves are exploratory | `stats_discovery_cv_topn.py`, `figS07_feature_count.py`, `exact/figS07.py` | — |
 | S8 | Per-sample detail + single-protein comparators (A–G) | `figS08_single_protein.py`, `exact/figS08.py` | S08 |
 | S9 | Prediction score vs clinical covariates (A–H) | `model_07_confounding_score.py`, `figS09_covariate_vs_prediction.py`, `exact/figS09.py` | S06 |
@@ -103,8 +115,8 @@ python src/figS02_protein_ids.py
 python src/figS03_cluster_enrichment.py
 python src/figS04_covariate_structure.py
 # S5 exists only in the recal set (section 6)
-python src/model_08_subgroup_aucs.py         # subgroup AUCs, read by S6 A-E
-python src/figS06_subgroups_case_mix.py      # S6 A-E (F-G come from fig05_case_mix.py)
+python src/model_08_subgroup_aucs.py         # subgroup AUCs, read by S6 A-D
+python src/figS06_subgroups_case_mix.py      # S6 A-D (E-F come from fig05_case_mix.py)
 python src/stats_discovery_cv_topn.py        # discovery 5-fold CV per feature count, read by S7
 python src/figS07_feature_count.py
 python src/figS08_single_protein.py
@@ -192,12 +204,12 @@ python src/model_02_adaptms_plus_orads.py        # Basic mode (no appending), to
 python src/model_10_sequential_recalibration.py  # seeds caches_recal, recalibrates
 python src/model_04_feature_usage.py
 python src/fig03_classification.py;  python src/exact/fig3.py      # Figure 3
-python src/fig05_case_mix.py                     # Figure 4  case mix vs cohort AUC (A-C); also S6 F-G panels
+python src/fig05_case_mix.py                     # Figure 4  case mix vs cohort AUC (A-C); also S6 E-F panels
 python src/fig04_orads_integration.py; python src/exact/fig4.py    # Figure 5  integration with O-RADS (A-G)
 python src/fig06_false_call_odds.py              # Figure 6  clinical characteristics of false calls (A-B)
 python src/figS05_site_recalibration.py                              # S5 (A-G), panels + page
 python src/model_08_subgroup_aucs.py
-python src/figS06_subgroups_case_mix.py;      python src/exact/figS06.py   # S6 (A-G)
+python src/figS06_subgroups_case_mix.py;      python src/exact/figS06.py   # S6 (A-F)
 python src/stats_discovery_cv_topn.py         # discovery 5-fold CV per feature count
 python src/figS07_feature_count.py;           python src/exact/figS07.py   # S7 (A-I)
 python src/figS08_single_protein.py;          python src/exact/figS08.py   # S8

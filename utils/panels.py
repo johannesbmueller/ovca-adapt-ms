@@ -501,13 +501,13 @@ def fig3_prob_dist(prob_mal, prob_ben, letter="D"):
     col_mal, col_ben = _pooled_colors()
     fig, ax = plt.subplots(figsize=(3.5, 3.1))        # published size (255 x 226 pt)
     bins = np.linspace(0, 1, 25)
-    ax.hist(prob_mal, bins=bins, density=True, alpha=0.55, color=col_mal,
+    ax.hist(prob_mal, bins=bins, density=False, alpha=0.55, color=col_mal,
             edgecolor="white", linewidth=0.3, label="Malignant")
-    ax.hist(prob_ben, bins=bins, density=True, alpha=0.55, color=col_ben,
+    ax.hist(prob_ben, bins=bins, density=False, alpha=0.55, color=col_ben,
             edgecolor="white", linewidth=0.3, label="Benign")
     ax.axvline(0.5, color="black", ls="--", lw=0.8, label="Threshold (0.5)")
     ax.set_xlabel("Predicted probability (malignant)")
-    ax.set_ylabel("Density")
+    ax.set_ylabel("Count")
     ax.set_xlim(0, 1)
     ax.legend(fontsize=7, frameon=False, loc="upper left")
     add_panel_label(ax, letter)
