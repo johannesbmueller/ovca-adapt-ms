@@ -22,6 +22,9 @@ reference; sections 2–5 describe it, and section 6 lists what is rerun for the
 * Supplementary Figure S2: discovery restricted to the 1,022 analysed samples (was 1,061).
 * Supplementary Figure S5: in-figure method note removed; panel D split into malignant / benign
   sub-axes so that colour encodes only raw vs recalibrated; four colours in G.
+* New `src/tab_suppl_data1_protein_matrix.py`: Supplementary Data 1, de-identified protein
+  matrix (3,859 protein groups x 1,638 samples) and minimal metadata on shared sample numbers;
+  written to `config.TABLES` (gitignored, patient-level).
 
 ## 0. Inputs
 - Clinical metadata exported from the study database (diagnostic category, histology, O-RADS,
